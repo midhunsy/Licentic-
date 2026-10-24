@@ -127,6 +127,12 @@ This release adds multi-tenancy, sessions/MFA, audit logs, GST invoicing and loc
 migrations run automatically on first start and are idempotent.
 
 1. **Back up first**: `mongodump --gzip --archive=pre-upgrade.archive.gz --uri "<current URI>"`.
+   **Then rehearse the upgrade on that copy** (on any machine with Node and this repo, not the server):
+   `cd backend && npm ci && npm run upgrade:dryrun -- path/to/pre-upgrade.archive.gz`.
+   It loads the dump into a throwaway in-memory database, runs this release's startup migrations,
+   and checks that no license, user, product, plan or transaction was lost or changed. Upgrade only
+   when it prints `OK`. (Run against the 22 Sep 2026 dump: 575 licenses, 546 users, 626 transactions
+   unchanged; one user's license reference stored as text was repaired.)
 2. **Enable MongoDB authentication on the existing data** (the old compose ran without auth).
    `MONGO_INITDB_ROOT_*` only applies to an empty data directory, so create the user by hand
    while auth is still off, *before* switching to the new compose file:

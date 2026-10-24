@@ -10,19 +10,18 @@ import { syncProductIds } from "../services/productId.service.js";
 import { loadCorsOrigins } from "../services/corsStore.js";
 import { ensureDefaultTenant } from "../services/tenant.service.js";
 
+// Sets only projectKey (no full-document save), so one record with an odd value elsewhere
+// can't stop the API from starting
 export const backfillUserProjectKeys = async () => {
-  const users = await User.find({ projectKey: { $exists: false } });
-  let count = 0;
-
-  for (const user of users) {
-    user.projectKey = resolveProjectKey({
-      role: user.role,
-      source: user.source,
-      orgName: user.orgName,
-    });
-    await user.save();
-    count++;
-  }
+  const users = await User.find({ projectKey: { $exists: false } }).select("role source orgName").lean();
+  const ops = users.map((user) => ({
+    updateOne: {
+      filter: { _id: user._id },
+      update: { $set: { projectKey: resolveProjectKey({ role: user.role, source: user.source, orgName: user.orgName }) } },
+    },
+  }));
+  if (ops.length) await User.collection.bulkWrite(ops, { ordered: false });
+  const count = ops.length;
 
   if (count > 0) {
     await User.syncIndexes();
@@ -32,7 +31,31 @@ export const backfillUserProjectKeys = async () => {
   return count;
 };
 
+/**
+ * Live data had a license reference saved as text ("[ \"ObjectId('...')\" ]") instead of an
+ * ObjectId, which makes every load-and-save of that user fail. The id inside the text is
+ * unambiguous, so it is turned back into an ObjectId; text without an id is left as it is.
+ * Idempotent: does nothing once the data is clean.
+ */
+export const repairUserLicenseRefs = async () => {
+  const users = mongoose.connection.db.collection("users");
+  const broken = await users.find({ ownedLicenseId: { $elemMatch: { $type: "string" } } }, { projection: { ownedLicenseId: 1 } }).toArray();
+  let repaired = 0;
+  for (const user of broken) {
+    const fixed = user.ownedLicenseId.flatMap((ref) => {
+      if (typeof ref !== "string") return [ref];
+      const ids = ref.match(/[0-9a-f]{24}/gi) || [];
+      return ids.length ? ids.map((id) => new mongoose.Types.ObjectId(id)) : [ref];
+    });
+    await users.updateOne({ _id: user._id }, { $set: { ownedLicenseId: fixed } });
+    repaired++;
+  }
+  if (repaired > 0) logger.info(`Repaired text license references on ${repaired} user(s)`);
+  return repaired;
+};
+
 export const initializeStores = async () => {
+  await repairUserLicenseRefs();
   // Tenancy first: every document must belong to an organization before
   // the per-tenant unique index on users is built
   await ensureDefaultTenant();
