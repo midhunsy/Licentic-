@@ -1,0 +1,216 @@
+import mongoose from "mongoose";
+import { tenantPlugin } from "../utils/tenantPlugin.js";
+import bcrypt from "bcryptjs";
+
+const userSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      minlength: 3,
+      maxlength: 30,
+    },
+
+    email: {
+      type: String,
+      required: true,
+      trim: true,
+      lowercase: true,
+    },
+
+    projectKey: {
+      type: String,
+      trim: true,
+      default: "platform",
+    },
+
+    password: {
+      type: String,
+      required: false, // Important for external customers
+      minlength: 6,
+    },
+
+    orgName: {
+      type: String,
+      minlength: 3,
+      maxlength: 100,
+      default: null,
+    },
+
+    // ROLE SYSTEM
+    role: {
+      type: String,
+      enum: ["company", "distributor", "customer", "admin", "channel_partner", "staff"],
+      default: "customer",
+    },
+
+    // Staff only: the company-dashboard modules this employee may use (see utils/staffAccess.js)
+    permissions: {
+      type: [String],
+      default: undefined,
+    },
+
+    // The license this user OWNS (license pool)
+    ownedLicenseId: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "License",
+      },
+    ],
+
+    // The license this user USES
+    activeLicenseId: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "License",
+        default: null,
+      },
+    ],
+
+    source: {
+      type: String,
+    },
+
+    // ============ PARTNER PROGRAM TRACKING ============
+    // Track how this user was created
+    createdVia: {
+      type: String,
+      enum: ["manual", "partner_program"],
+      default: "manual",
+    },
+
+    // Reference to the partner program application (if created via partner program)
+    partnerProgramId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "PartnerProgram",
+      default: null,
+    },
+
+    // For channel partners: link to their parent distributor
+    parentDistributor: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "user",
+      default: null,
+    },
+
+    // Force password change on first login (for partner program users)
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
+    },
+
+    // Track if user is still using the default password "12345"
+    isDefaultPassword: {
+      type: Boolean,
+      default: false,
+    },
+    // ================================================
+
+    // Add to userSchema
+    resetPasswordToken: {
+      type: String,
+      default: null,
+    },
+    resetPasswordExpires: {
+      type: Date,
+      default: null,
+    },
+
+    // Deactivation tracking
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
+
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
+
+    deletedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "user",
+      default: null,
+    },
+
+    // Billing details for GST invoices (optional; B2B customers enter their GSTIN)
+    gstin: { type: String, default: null, uppercase: true, trim: true },
+    stateCode: { type: String, default: null }, // 2-digit GST state code: sets the place of supply
+    billingAddress: { type: String, default: null, maxlength: 500 },
+
+    // Dashboard personalization (theme, background, widget layout); validated in preferences.controller
+    preferences: {
+      type: mongoose.Schema.Types.Mixed,
+      default: undefined,
+    },
+    // The user's own background photo (data URL, resized in the browser); never sent with the profile
+    backgroundImage: { type: String, default: undefined, select: false },
+
+    // Bumped on password change, "log out everywhere" and deactivation;
+    // tokens carrying an older version stop working
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+
+    // Two-factor authentication (TOTP)
+    mfaEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    mfaSecret: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    mfaPendingSecret: {
+      type: String,
+      default: null,
+      select: false,
+    },
+  },
+  {
+    timestamps: true,
+    // Credentials never leave the API, whichever controller serialises a user
+    toJSON: {
+      transform: (doc, ret) => {
+        delete ret.password;
+        delete ret.resetPasswordToken;
+        delete ret.resetPasswordExpires;
+        delete ret.mfaSecret;
+        delete ret.mfaPendingSecret;
+        delete ret.tokenVersion;
+        delete ret.__v;
+        return ret;
+      },
+    },
+  }
+);
+
+// An email is unique per organization and product project
+userSchema.index({ tenantId: 1, projectKey: 1, email: 1 }, { unique: true });
+userSchema.index({ role: 1, isDeleted: 1 });
+
+userSchema.pre("save", async function (next) {
+  if (!this.isModified("password")) return next();
+  if (
+    typeof this.password === "string" &&
+    this.password.startsWith("$2")
+  ) {
+    return next();
+  }
+
+  const salt = await bcrypt.genSalt(10);
+  this.password = await bcrypt.hash(this.password, salt);
+  next();
+});
+
+
+userSchema.plugin(tenantPlugin);
+
+export default mongoose.model("user", userSchema);

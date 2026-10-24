@@ -1,0 +1,43 @@
+# Optional HTTPS front door (Caddy, automatic Let's Encrypt certificates), for a server
+# that has no TLS proxy yet. Skip it if another proxy already owns ports 80/443.
+#
+# Turn it on with these lines in the compose .env (see .env.compose.example):
+#   COMPOSE_FILE=docker-compose.yaml:docker-compose.caddy.yaml
+#   ACME_EMAIL=you@licentic.org
+# DNS for both domains must point at this server before the first start.
+
+services:
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: lms-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+      DASHBOARD_DOMAIN: ${DASHBOARD_DOMAIN:-dashboard.licentic.org}
+      WEBSITE_DOMAIN: ${WEBSITE_DOMAIN:-licentic.org}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      lms-frontend:
+        condition: service_healthy
+      lms-website:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    networks:
+      - prod-network
+
+volumes:
+  # Certificates live here: keep this volume across updates
+  caddy-data:
+  caddy-config:

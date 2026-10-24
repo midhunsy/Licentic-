@@ -1,0 +1,154 @@
+# Licentic production stack. See backend/RUNBOOK.md for first-time setup and upgrades.
+#
+# Needs, next to this file:
+#   .env                   MONGO_ROOT_USER, MONGO_ROOT_PASSWORD (see .env.compose.example)
+#   secrets/mongo-keyfile  replica-set key:  openssl rand -base64 756 > secrets/mongo-keyfile
+#   backend/.env           API configuration (MONGODB_URI must include the Mongo credentials)
+
+services:
+
+  lms-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: licentic/api:latest
+    container_name: lms-backend
+    restart: unless-stopped
+    init: true
+    expose:
+      - "4000"
+    env_file:
+      - ./backend/.env
+    environment:
+      NODE_ENV: production
+    depends_on:
+      mongo:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    stop_grace_period: 20s
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    networks:
+      - lms-network
+      - prod-network
+
+  lms-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_MEETHUB_REGISTER_URL: ${VITE_MEETHUB_REGISTER_URL:-}
+        VITE_INDIAMART_REGISTER_URL: ${VITE_INDIAMART_REGISTER_URL:-}
+    image: licentic/dashboard:latest
+    container_name: lms-frontend
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      lms-backend:
+        condition: service_healthy
+    logging: *logging
+    networks:
+      - lms-network
+      - prod-network
+
+  lms-website:
+    build:
+      context: ./LMS--website
+      dockerfile: Dockerfile
+    image: licentic/website:latest
+    container_name: lms-website
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      - lms-backend
+    logging: *logging
+    networks:
+      - lms-network
+      - prod-network
+
+  mongo:
+    image: mongo:7.0
+    container_name: lms-mongo
+    restart: unless-stopped
+    # mongod requires the keyfile to be private to its user: copy it in with the right owner first
+    entrypoint:
+      - bash
+      - -c
+      - |
+        install -m 400 -o 999 -g 999 /run/secrets/mongo-keyfile /data/mongo-keyfile
+        exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --keyFile /data/mongo-keyfile
+    environment:
+      # Only used when the data directory is empty (first start); see RUNBOOK for existing data
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?set MONGO_ROOT_USER in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
+    secrets:
+      - mongo-keyfile
+    volumes:
+      - /root/mongo-data:/data/db
+    expose:
+      - "27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    logging: *logging
+    networks:
+      - lms-network
+
+  # One-shot: initiates the replica set on first start, no-op afterwards
+  mongo-init:
+    image: mongo:7.0
+    restart: "no"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_ROOT_USER: ${MONGO_ROOT_USER}
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      # Optional least-privilege login for the API (see .env.compose.example)
+      MONGO_APP_DB: ${MONGO_APP_DB:-}
+      MONGO_APP_USER: ${MONGO_APP_USER:-}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:-}
+    volumes:
+      - ./deploy/mongo-init-replica.sh:/mongo-init-replica.sh:ro
+    entrypoint: ["bash", "/mongo-init-replica.sh"]
+    networks:
+      - lms-network
+
+  # Nightly compressed dump into ./backups, keeping 14 days
+  mongo-backup:
+    image: mongo:7.0
+    container_name: lms-mongo-backup
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_ROOT_USER: ${MONGO_ROOT_USER}
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+      - ./deploy/mongo-backup.sh:/mongo-backup.sh:ro
+    entrypoint: ["bash", "/mongo-backup.sh"]
+    logging: *logging
+    networks:
+      - lms-network
+
+secrets:
+  mongo-keyfile:
+    file: ./secrets/mongo-keyfile
+
+networks:
+  lms-network:
+    external: true
+  prod-network:
+    external: true

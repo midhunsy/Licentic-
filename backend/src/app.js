@@ -1,0 +1,251 @@
+import express from "express";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import mongoose from "mongoose";
+import ApiError from "./utils/ApiError.js";
+import cors from "cors";
+import morgan from "morgan";
+import logger from "./config/logger.config.js";
+import cookieParser from "cookie-parser";
+import helmet from "helmet";
+
+// Routes
+import corsRoute from "./routes/cors.route.js";
+import authRoutes from "./routes/user.route.js";
+import licenseRoutes from "./routes/license.route.js";
+import analyticsRoutes from "./routes/analytics.route.js";
+import productRoutes from "./routes/product.route.js";
+import licenseTypeRoutes from "./routes/licenseType.route.js";
+import dashboardRoutes from "./routes/dashboard.route.js";
+import externalPurchaseRoutes from "./routes/purchaseLicense.route.js";
+import partnerProgramRoutes from "./routes/partnerProgram.route.js";
+import customerSyncRoutes from "./routes/customerSync.route.js";
+import purchaseRoutes from "./routes/purchase.route.js";
+import paymentRoutes from "./routes/payment.route.js";
+import usageRoutes from "./routes/usage.route.js";
+import featureRegistryRoute from "./routes/featureRegistry.route.js";
+import renewalRoutes from "./routes/renewal.routes.js";
+import  customerSupportRoutes  from "./routes/customerSupport.routes.js";
+import ReminderRoutes from "./routes/Smartreminder.route.js";
+import heartbeatRoute from "./routes/heartbeat.routes.js";
+import adminRoutes from "./routes/admin.routes.js";
+import alertRoutes, { distributorRouter } from "./routes/alert.routes.js";
+import organizationRoutes from "./routes/organization.routes.js";
+import webhookRoutes from "./routes/webhook.routes.js";
+import v1Routes from "./routes/v1.routes.js";
+import reportsRoutes from "./routes/reports.routes.js";
+
+// Middleware
+import { errorHandler, notFound } from "./middleware/error.middleware.js";
+import { rateLimiter } from "./middleware/rateLimiter.js";
+import { requestId } from "./middleware/requestId.middleware.js";
+import { protect, restrictTo } from "./middleware/auth.middleware.js";
+
+// Controllers
+import { razorpayWebhookHandler } from "./controllers/payment.controller.js";
+
+
+// Config
+import { heartbeat } from "./controllers/heartbeat.controller.js";
+import { isOriginAllowed } from "./services/corsStore.js";
+
+const app = express();
+
+// Behind nginx: take the client IP from X-Forwarded-For (one proxy hop) so rate limits are per client
+// (TRUST_PROXY=2 when another TLS proxy / load balancer sits in front of nginx)
+app.set("trust proxy", Number(process.env.TRUST_PROXY) || 1);
+app.disable("x-powered-by");
+
+// Every request gets an ID first, so all its log lines and any error can be traced
+app.use(requestId);
+
+// ==========================================
+// 1️⃣ RAW WEBHOOK - MUST BE BEFORE JSON PARSER
+// ==========================================
+app.post(
+  "/api/payment/webhook",
+  express.raw({ type: "application/json" }),
+  razorpayWebhookHandler
+);
+
+// ==========================================
+// 2️⃣ PARSERS FOR ALL OTHER ROUTES
+// ==========================================
+// Bodies are capped at 100 kB, except a user's own background photo (resized in the browser)
+const jsonBody = express.json();
+const largeJsonBody = express.json({ limit: "2mb" });
+app.use((req, res, next) => (req.path === "/api/user/me/background" || req.path === "/api/auth/me/background" ? largeJsonBody : jsonBody)(req, res, next));
+app.use(express.urlencoded({ extended: true }));
+
+// ==========================================
+// 3️⃣ MIDDLEWARE
+// ==========================================
+app.use(morgan((tokens, req, res) => {
+  return JSON.stringify({
+    service: "lms-backend",
+    type: "http",
+    requestId: req.id,
+    method: tokens.method(req, res),
+    url: tokens.url(req, res),
+    status: Number(tokens.status(req, res)),
+    responseTime: Number(tokens["response-time"](req, res)),
+    contentLength: tokens.res(req, res, "content-length"),
+    userAgent: tokens["user-agent"](req, res),
+    remoteAddr: tokens["remote-addr"](req, res),
+    timestamp: tokens.date(req, res, "iso"),
+  });
+}));
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || isOriginAllowed(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    credentials: true,
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "x-api-key",
+      "x-request-id",
+    ],
+    exposedHeaders: ["X-Request-Id"],
+    preflightContinue: false,
+    optionsSuccessStatus: 204,
+  })
+);
+
+app.use(cookieParser());
+app.use(helmet());
+
+// ==========================================
+// 4️⃣ API ROUTES
+// ==========================================
+
+// External/Public Routes
+app.use("/api/external", externalPurchaseRoutes);
+app.use("/api/external", customerSyncRoutes);
+app.use("/api/lms", purchaseRoutes);
+app.use("/api/payment", paymentRoutes);
+
+// Protected Routes
+app.use("/api/user", authRoutes); 
+app.use("/api/auth", authRoutes);
+app.use("/api/license", licenseRoutes);
+app.use("/api/analytics", analyticsRoutes);
+app.use("/api/product", productRoutes);
+app.use("/api/licenseType", licenseTypeRoutes);
+app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/admin", adminRoutes);
+app.use("/api/feature-registry", featureRegistryRoute);
+app.use("/api/partner-program", partnerProgramRoutes);
+app.use("/api/usage", usageRoutes);
+app.use("/api/renewal", renewalRoutes);
+app.use("/api/customer-support", customerSupportRoutes);
+app.use("/api/smart-reminder", ReminderRoutes);
+app.use("/api/heartbeat", heartbeatRoute);
+app.use("/api/alerts", alertRoutes);
+app.use("/api/alerts", distributorRouter);
+app.use("/api/cors-config", corsRoute);
+app.use("/api/v1", v1Routes); // public integration API (organization API keys)
+app.use("/api/webhooks", webhookRoutes);
+app.use("/api/reports", reportsRoutes);
+app.use("/api", organizationRoutes); // /organization/me, /organizations, /api-keys, /audit-logs
+
+// ==========================================
+// 5️⃣ DEFAULT & HEALTH CHECK ROUTES
+// ==========================================
+
+app.get("/", (req, res) => {
+  res.status(200).json({ 
+    message: "API is running...",
+    version: "1.0.0",
+    environment: process.env.NODE_ENV || 'development'
+  });
+});
+
+// Liveness: the process is up (container restarts when this fails)
+app.get("/health", rateLimiter(300, 5), (req, res) => {
+  res.status(200).json({
+    status: "OK",
+    uptimeSeconds: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Readiness: the database answers (load balancers stop sending traffic when this fails)
+const readiness = async (req, res) => {
+  const started = Date.now();
+  let database = "down";
+  try {
+    if (mongoose.connection.readyState === 1) {
+      await mongoose.connection.db.admin().ping();
+      database = "up";
+    }
+  } catch {
+    database = "down";
+  }
+  const ready = database === "up";
+  res.status(ready ? 200 : 503).json({
+    status: ready ? "READY" : "NOT_READY",
+    database,
+    latencyMs: Date.now() - started,
+    timestamp: new Date().toISOString(),
+  });
+};
+app.get("/health/ready", rateLimiter(300, 5), readiness);
+app.get("/api/health", rateLimiter(300, 5), readiness);
+
+// API description generated by `npm run openapi` (import into Postman / Swagger Editor)
+const openApiFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "api-docs", "openapi.json");
+app.get("/api/docs/openapi.json", rateLimiter(60, 5), (req, res, next) => {
+  if (!fs.existsSync(openApiFile)) return next(new ApiError(404, "API description not generated: run npm run openapi"));
+  res.type("application/json").sendFile(openApiFile);
+});
+
+// JavaScript SDK for applications integrating with API v1 (public file, no secrets)
+const sdkFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "sdk", "licentic.js");
+app.get("/api/developers/sdk/licentic.js", rateLimiter(60, 5), (req, res) => {
+  res.type("application/javascript").setHeader("Content-Disposition", "attachment; filename=licentic.js");
+  res.sendFile(sdkFile);
+});
+
+// Favicon (prevent 404)
+app.get('/favicon.ico', (req, res) => res.status(204).end());
+
+// ==========================================
+// 6️⃣ ROLE-BASED ACCESS TEST ROUTES
+// ==========================================
+
+app.get("/access/admin", protect, restrictTo("admin"), (req, res) => {
+  res.status(200).json({ message: "Welcome, Admin!", user: req.user });
+});
+
+app.get("/access/distributor", protect, restrictTo("distributor"), (req, res) => {
+  res.status(200).json({ message: "Welcome, Distributor!", user: req.user });
+});
+
+app.get("/access/channel_partner", protect, restrictTo("channel_partner"), (req, res) => {
+  res.status(200).json({ message: "Welcome, Channel Partner!", user: req.user });
+});
+
+app.get("/access/customer", protect, restrictTo("customer"), (req, res) => {
+  res.status(200).json({ message: "Welcome, Customer!", user: req.user });
+});
+
+app.get("/access/company", protect, restrictTo("company"), (req, res) => {
+  res.status(200).json({ message: "Welcome, Company!", user: req.user });
+});
+
+// ==========================================
+// 7️⃣ ERROR HANDLING MIDDLEWARE
+// ==========================================
+app.use(notFound);
+app.use(errorHandler);
+
+export default app; 

@@ -1,0 +1,96 @@
+import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
+import User from "../models/user.model.js";
+import ApiError from "../utils/ApiError.js";
+import {
+  assertProjectUserUnique,
+  resolveProjectKey,
+  normalizeEmail,
+} from "../utils/projectScope.js";
+import { getTenantId } from "../utils/requestContext.js";
+import { getDefaultTenantId, withoutTenantScope } from "../utils/tenantPlugin.js";
+import { findOrganizationBySlug } from "./tenant.service.js";
+
+// Strips everything a client must not see from a user document
+export const toPublicUser = (user) => {
+  const userObj = typeof user.toObject === "function" ? user.toObject() : { ...user };
+  for (const field of [
+    "password",
+    "resetPasswordToken",
+    "resetPasswordExpires",
+    "mfaSecret",
+    "mfaPendingSecret",
+    "tokenVersion",
+    "__v",
+    "createdAt",
+    "updatedAt",
+  ]) {
+    delete userObj[field];
+  }
+  return userObj;
+};
+
+/**
+ * Creates a user in an organization: the explicit `tenantId`, else the caller's
+ * organization, else the default organization.
+ */
+export const createUserService = async (userData) => {
+  const tenantId = userData.tenantId || getTenantId() || getDefaultTenantId();
+
+  const projectKey = await assertProjectUserUnique(User, {
+    role: userData.role,
+    source: userData.source,
+    orgName: userData.orgName,
+    email: userData.email,
+    tenantId,
+  });
+
+  const user = await User.create({ ...userData, tenantId, projectKey, email: normalizeEmail(userData.email) });
+  return toPublicUser(user);
+};
+
+/**
+ * Checks credentials across organizations. An email may exist in several
+ * organizations; the password picks the account, and if it still matches more
+ * than one the caller must name the organization.
+ */
+export const loginUserService = async ({ email, password, role, source, tenant }) => {
+  const query = { email: normalizeEmail(email) };
+
+  if (role) {
+    query.role = role;
+  }
+  if (source) {
+    query.projectKey = resolveProjectKey({ role: role || "customer", source });
+  }
+  if (tenant) {
+    const org = await findOrganizationBySlug(tenant);
+    // Unknown organization: match nothing, same response as a wrong password
+    query.tenantId = org?._id || new mongoose.Types.ObjectId();
+  }
+
+  const candidates = await withoutTenantScope(() => User.find(query));
+
+  // Same response for unknown email, passwordless (synced) account, or wrong password
+  const matches = [];
+  for (const candidate of candidates) {
+    if (typeof candidate.password === "string" && (await bcrypt.compare(password, candidate.password))) {
+      matches.push(candidate);
+    }
+  }
+  if (matches.length === 0) throw new ApiError(401, "Invalid email or password");
+  if (matches.length > 1) {
+    throw new ApiError(409, "This email belongs to more than one organization. Enter your organization ID to continue.");
+  }
+
+  const user = matches[0];
+  if (user.isDeleted) {
+    throw new ApiError(403, "Your account has been deactivated. Please contact support.");
+  }
+
+  return user;
+};
+
+export const getUserService = async (userId) => {
+  return await User.findById(userId).select("-password -__v -createdAt -updatedAt");
+}

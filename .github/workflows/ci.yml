@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      # mongodb-memory-server downloads a mongod binary on first use
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-binaries-${{ runner.os }}-${{ hashFiles('backend/package-lock.json') }}
+      - run: npm ci
+      - name: Unit tests
+        run: npm run test:unit
+      - name: End-to-end tests (in-memory MongoDB replica set)
+        run: npm run test:e2e
+      - name: No known high/critical vulnerabilities in production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: OpenAPI description is up to date
+        run: |
+          npm run openapi
+          git diff --exit-code -- api-docs/openapi.json || (echo "::error::api-docs/openapi.json is stale: run npm run openapi and commit it" && exit 1)
+
+  dashboard:
+    name: Dashboard build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  website:
+    name: Website build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: LMS--website
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: LMS--website/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  images:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [backend, dashboard, website]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose files are valid
+        run: |
+          printf 'MONGO_ROOT_USER=ci\nMONGO_ROOT_PASSWORD=ci-password-0123456789\nACME_EMAIL=ci@example.com\n' > .env
+          mkdir -p secrets && touch secrets/mongo-keyfile backend/.env
+          docker compose -f docker-compose.yaml -f docker-compose.caddy.yaml config -q
+      - name: Deploy scripts pass shellcheck
+        run: shellcheck -S warning deploy/*.sh
+      - uses: docker/setup-buildx-action@v3
+      - name: API image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: false
+          tags: licentic/api:ci
+      - name: Dashboard image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: false
+          tags: licentic/dashboard:ci
+      - name: Website image
+        uses: docker/build-push-action@v6
+        with:
+          context: LMS--website
+          push: false
+          tags: licentic/website:ci

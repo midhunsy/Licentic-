@@ -1,0 +1,23 @@
+node_modules/
+dist/
+build/
+coverage/
+
+# Secrets — use .env.example as the template
+.env
+.env.*
+!.env.example
+!.env.compose.example
+backend/docs/
+
+# Data and logs must not be versioned
+*.archive
+*.log
+logs.txt
+
+.DS_Store
+.vscode/
+
+# Deployment secrets and database dumps
+secrets/
+backups/

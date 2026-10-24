@@ -1,0 +1,122 @@
+# Integrating an application with Licentic
+
+This guide is for the developers of an application (or website) whose licenses are sold through
+Licentic. The same content, with copy buttons and your real URL, is on the dashboard's
+**Developers** page.
+
+Base URL: `https://dashboard.licentic.org` (your Licentic dashboard). All calls go from **your
+server**, never from browser or mobile code: the API key gives access to your organization's licenses.
+
+## 1. Get an API key
+
+Dashboard → **API keys** → create a key, optionally limited to one product. It looks like
+`lk_…` and is shown once. Send it as `x-api-key: lk_…` or `Authorization: Bearer lk_…`.
+
+## 2. Check licenses (API v1)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/licenses/validate` | `{ licenseKey, deviceId?, productCode? }` → `{ valid, code, message, license }` |
+| GET | `/api/v1/licenses/{licenseKey}` | Details, limits, usage, device count |
+| POST | `/api/v1/licenses/{licenseKey}/activate` | `{ deviceId, name?, platform?, appVersion? }` — enforces the device limit |
+| POST | `/api/v1/licenses/{licenseKey}/deactivate` | `{ deviceId }` — frees the seat |
+| GET | `/api/v1/licenses/{licenseKey}/devices` | Active devices and the limit |
+| POST | `/api/v1/licenses/{licenseKey}/usage` | `{ feature, quantity? }` — atomic, refuses to pass the limit |
+| POST | `/api/v1/licenses/{licenseKey}/heartbeat` | `{ deviceId? }` — periodic check-in |
+| GET | `/api/v1/customers/{email}/licenses` | A customer's licenses (`?productCode=&status=`) |
+
+`validate` codes: `VALID`, `EXPIRED`, `SUSPENDED`, `REVOKED`, `NOT_ACTIVE`, `DEVICE_NOT_ACTIVATED`,
+`PRODUCT_MISMATCH`, `LICENSE_NOT_FOUND`. `validate` always answers 200 so you can branch on `valid`.
+
+Errors elsewhere: `{ "error": { "code": "...", "message": "..." }, "requestId": "..." }`, e.g.
+`API_KEY_REQUIRED` / `INVALID_API_KEY` (401), `LICENSE_NOT_FOUND` / `DEVICE_NOT_FOUND` (404),
+`DEVICE_LIMIT_REACHED` / `USAGE_LIMIT_REACHED` (409), `SUSPENDED` / `EXPIRED` (403). Rate limit:
+600 requests per minute per client.
+
+**Device limit:** the license's `max-devices` limit, else its user limit, else unlimited. Set
+`max-devices` on a plan's features or per license (enterprise customization).
+
+### Node.js SDK
+
+Download `licentic.js` from the Developers page (or `GET /api/developers/sdk/licentic.js`); it has
+no dependencies (Node 18+).
+
+```js
+import { Licentic } from "./licentic.js";
+const licentic = new Licentic({ apiKey: process.env.LICENTIC_API_KEY, baseUrl: "https://dashboard.licentic.org" });
+
+const check = await licentic.validate({ licenseKey, deviceId });
+if (!check.valid) throw new Error(check.code);
+await licentic.activate(licenseKey, { deviceId, name: os.hostname() });
+await licentic.recordUsage(licenseKey, "api-calls", 1);
+```
+
+Recommended pattern: validate at sign-in / start-up, `heartbeat` every few hours, cache the last
+good answer for offline tolerance (e.g. 72 hours), and react to webhooks for immediate changes.
+
+## 3. Receive webhooks
+
+Dashboard → **Developers → Webhooks → Add endpoint**: an `https://` URL, the events to receive,
+optionally limited to some products. Copy the signing secret (`whsec_…`, shown once).
+
+Each request:
+
+```
+POST <your endpoint>
+Content-Type: application/json
+Licentic-Event: license.renewed
+Licentic-Delivery: <delivery id>
+Licentic-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>
+
+{ "id": "evt_…", "type": "license.renewed", "createdAt": "…", "organizationId": "…", "data": { "license": { … } } }
+```
+
+Verify the signature over the **raw** body and reject timestamps older than 5 minutes:
+
+```js
+app.post("/licentic/webhook", express.raw({ type: "application/json" }), (req, res) => {
+  const event = Licentic.verifyWebhook(req.body, req.get("Licentic-Signature"), process.env.LICENTIC_WEBHOOK_SECRET);
+  // event.type, event.data.license.licenseKey, event.data.license.endDate ...
+  res.sendStatus(200);
+});
+```
+
+Reply 2xx within 10 seconds. Anything else is retried after 1 min, 5 min, 30 min, 2 h, 6 h and
+12 h; after 50 consecutive failures the endpoint is switched off (switch it back on in the
+dashboard). Events can arrive more than once or out of order: de-duplicate on `id` and compare
+`license.endDate` / `status` rather than assuming order. The dashboard shows every delivery, its
+reply and a **Retry now** button.
+
+| Event | When |
+|---|---|
+| `license.created` | Issued to a customer (purchase: `data.source = "purchase"`; allocation: `"allocation"`) |
+| `license.activated` | A queued license became active |
+| `license.renewed` | Renewed; `data.license` is the new term, `data.previousLicenseId` the old one |
+| `license.upgraded` | Moved to a higher plan |
+| `license.seats_changed` | User limit changed (seat top-up or its refund) |
+| `license.updated` | Limits customized |
+| `license.suspended` / `license.reactivated` | Access paused / restored (also for every license below a suspended partner) |
+| `license.expired` | Reached its end date |
+| `license.revoked` | Revoked, e.g. after a full refund |
+| `device.activated` / `device.deactivated` | Device added / removed |
+| `pool.low_stock` | A license pool fell below 10% of its units |
+| `payment.succeeded` / `payment.refunded` | Payment fulfilled (with invoice number) / refunded |
+| `webhook.test` | Sent from the dashboard's Test button |
+
+The `license` object in events and API responses:
+
+```json
+{
+  "id": "…", "licenseKey": "LIC-XXXXX-XXXXX-XXXXX-XXXXX", "status": "active",
+  "product": { "id": "…", "code": "GEOTRACK_…", "name": "GeoTrack" },
+  "plan": { "id": "…", "name": "Professional" },
+  "customer": { "id": "…", "name": "…", "email": "…", "organization": "…", "role": "customer" },
+  "billingPeriod": "yearly", "startDate": "…", "endDate": "…",
+  "limits": { "user-limit": 10, "max-devices": 3 }, "usage": { "user-limit": 4 }, "autoRenew": true
+}
+```
+
+## 4. Go-live checklist
+
+The Developers page shows it per product: features → plans → a pool with stock → API key →
+(optional) webhook → first API call. The full API description is at `/api/docs/openapi.json`.

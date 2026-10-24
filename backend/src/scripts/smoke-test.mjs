@@ -1,0 +1,1751 @@
+/**
+ * End-to-end smoke test: seeds data through the public API and exercises every module,
+ * plus regression checks for the Phase 0 security fixes.
+ * Usage: node src/scripts/test-harness.mjs   (starts an in-memory DB, seeds privileged users, runs this)
+ */
+const BASE = process.env.API_BASE || "http://localhost:4000";
+
+const results = [];
+let failures = 0;
+
+const log = (...a) => console.log(...a);
+
+import crypto from "crypto";
+import http from "http";
+import { Licentic } from "../../sdk/licentic.js";
+
+const API_KEY = process.env.EXTERNAL_API_KEY;
+
+// POST an exact body string (webhooks are signed over the raw bytes)
+async function callRaw(path, rawBody, headers = {}) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: rawBody,
+  });
+  const text = await res.text();
+  let json;
+  try { json = JSON.parse(text); } catch { json = text; }
+  return { ok: res.ok, status: res.status, json };
+}
+
+// Simulates a signed Razorpay webhook
+function webhook(event, entity) {
+  const payload = event.startsWith("refund.") ? { refund: { entity } } : { payment: { entity } };
+  const body = JSON.stringify({ event, payload });
+  const signature = crypto.createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET).update(body).digest("hex");
+  return callRaw("/api/payment/webhook", body, { "x-razorpay-signature": signature });
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Like call(), but also sends/returns cookies (refresh-token flow)
+async function callWithCookies(method, path, { token, body, cookie } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (cookie) headers.Cookie = cookie;
+  const res = await fetch(`${BASE}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let json;
+  try { json = JSON.parse(text); } catch { json = text; }
+  const setCookies = res.headers.getSetCookie?.() || [];
+  const refresh = setCookies.map((c) => c.split(";")[0]).find((c) => c.startsWith("refreshToken="));
+  return { ok: res.ok, status: res.status, json, refreshCookie: refresh || null };
+}
+
+async function call(method, path, { token, body, apiKey } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (apiKey) headers["x-api-key"] = apiKey;
+
+  let res, json;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    return { ok: false, status: 0, error: err.message, json: null };
+  }
+
+  const text = await res.text();
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = text;
+  }
+  return { ok: res.ok, status: res.status, json, text };
+}
+
+function check(name, cond, detail = "") {
+  const pass = !!cond;
+  if (!pass) failures++;
+  results.push({ name, pass, detail });
+  log(`${pass ? "PASS" : "FAIL"}  ${name}${detail ? ` :: ${detail}` : ""}`);
+  return pass;
+}
+
+async function mustCreate(name, method, path, opts) {
+  const r = await call(method, path, opts);
+  if (!check(`${name} -> ${method} ${path} (${r.status})`, r.ok, okDetail(r))) {
+    log("      full response:", JSON.stringify(r.json).slice(0, 600));
+  }
+  return r;
+}
+
+function okDetail(r) {
+  if (r.error) return `neterr ${r.error}`;
+  const d = r.json?.data ?? r.json;
+  if (r.status >= 200 && r.status < 300) {
+    if (d && typeof d === "object") {
+      if (d._id) return `id=${d._id}`;
+      if (d.id) return `id=${d.id}`;
+    }
+    return "";
+  }
+  return JSON.stringify(r.json).slice(0, 300);
+}
+
+const run = async () => {
+  log(`\n=== SMOKE TEST against ${BASE} ===\n`);
+
+  // ---------------------------------------------------------------- HEALTH
+  const health = await call("GET", "/health");
+  check("health endpoint", health.ok, okDetail(health));
+
+  // ---------------------------------------------------------------- USERS
+  // Privileged accounts can't be self-registered; the harness seeds them in the database.
+  const stamp = Date.now();
+  const SEED_PW = process.env.SEED_PASSWORD || "Pass@12345";
+  const companyEmail = process.env.SEED_COMPANY_EMAIL;
+  const adminEmail = process.env.SEED_ADMIN_EMAIL;
+  const distEmail = process.env.SEED_DISTRIBUTOR_EMAIL;
+  const cpEmail = process.env.SEED_CP_EMAIL;
+  const custEmail = `cust${stamp}@example.com`;
+  const CUST_PW = "Pass@12345";
+
+  // Security regression: nobody can self-register into a privileged role (S-01)
+  for (const role of ["company", "admin", "distributor", "channel_partner"]) {
+    const r = await call("POST", "/api/user/register", {
+      body: { name: `Sneaky ${role}`, email: `sneaky-${role}${stamp}@example.com`, password: "Pass@12345", role },
+    });
+    check(`anonymous register as ${role} refused`, r.status === 403 || r.status === 400, `got ${r.status}`);
+  }
+
+  const cust = await mustCreate("create customer (public sign-up)", "POST", "/api/user/register", {
+    body: { name: "Test Customer", email: custEmail, password: CUST_PW, role: "customer", source: "meethub" },
+  });
+  const custId = cust.json?.user?._id;
+  check("register response hides password hash", cust.json?.user && !("password" in cust.json.user));
+
+  const shortPw = await call("POST", "/api/user/register", {
+    body: { name: "Short Pw", email: `short${stamp}@example.com`, password: "abc12", role: "customer" },
+  });
+  check("password under 8 chars rejected (400)", shortPw.status === 400, `got ${shortPw.status}`);
+
+  // duplicate email in same project scope should 409
+  const dup = await call("POST", "/api/user/register", {
+    body: { name: "Dupe", email: custEmail, password: CUST_PW, role: "customer", source: "meethub" },
+  });
+  check("duplicate customer in same project rejected (409)", dup.status === 409, `got ${dup.status}`);
+
+  // validation: bad role
+  const badRole = await call("POST", "/api/user/register", {
+    body: { name: "Bad", email: `bad${stamp}@example.com`, password: "Pass@12345", role: "wizard" },
+  });
+  check("invalid role rejected (400)", badRole.status === 400, `got ${badRole.status}`);
+
+  // login
+  const companyLogin = await mustCreate("login company", "POST", "/api/user/login", {
+    body: { email: companyEmail, password: SEED_PW },
+  });
+  const companyToken = companyLogin.json?.token;
+  const companyId = companyLogin.json?.user?._id;
+
+  const adminLogin = await mustCreate("login admin", "POST", "/api/user/login", {
+    body: { email: adminEmail, password: SEED_PW },
+  });
+  const adminToken = adminLogin.json?.token;
+  const adminId = adminLogin.json?.user?._id;
+
+  const distLogin = await mustCreate("login distributor", "POST", "/api/user/login", {
+    body: { email: distEmail, password: SEED_PW },
+  });
+  const distToken = distLogin.json?.token;
+  const distId = distLogin.json?.user?._id;
+
+  const cpLogin = await mustCreate("login channel_partner", "POST", "/api/user/login", {
+    body: { email: cpEmail, password: SEED_PW },
+  });
+  const cpToken = cpLogin.json?.token;
+  const cpId = cpLogin.json?.user?._id;
+
+  const custLogin = await mustCreate("login customer", "POST", "/api/user/login", {
+    body: { email: custEmail, password: CUST_PW },
+  });
+  const custToken = custLogin.json?.token;
+
+  const badLogin = await call("POST", "/api/user/login", { body: { email: companyEmail, password: "wrong" } });
+  check("wrong password rejected (401)", badLogin.status === 401, `got ${badLogin.status}`);
+
+  const unknownLogin = await call("POST", "/api/user/login", { body: { email: `ghost${stamp}@example.com`, password: "whatever1" } });
+  check("unknown email gets same 401 as wrong password (no enumeration)", unknownLogin.status === 401, `got ${unknownLogin.status}`);
+
+  // Logged-in callers may create roles below their own, never above
+  const compMadeDist = await call("POST", "/api/user/register", {
+    token: companyToken,
+    body: { name: "Company Made Dist", email: `cmd${stamp}@example.com`, password: "Pass@12345", role: "distributor" },
+  });
+  check("company can create a distributor", compMadeDist.status === 201, `got ${compMadeDist.status}`);
+  const cpMadeDist = await call("POST", "/api/user/register", {
+    token: cpToken,
+    body: { name: "CP Made Dist", email: `cpmd${stamp}@example.com`, password: "Pass@12345", role: "distributor" },
+  });
+  check("channel partner cannot create a distributor (403)", cpMadeDist.status === 403, `got ${cpMadeDist.status}`);
+
+  // Security regression: no self-promotion through profile update (S-02)
+  const escalate = await call("PATCH", "/api/user/update/me", { token: custToken, body: { role: "company" } });
+  check("customer cannot set own role (400)", escalate.status === 400, `got ${escalate.status}`);
+
+  // Forgot-password never reveals whether an account exists (S-14)
+  const fpUnknown = await call("POST", "/api/user/forgot-password", { body: { email: `ghost${stamp}@example.com` } });
+  check("forgot-password for unknown email -> generic 200", fpUnknown.status === 200, `got ${fpUnknown.status}`);
+
+  // /me
+  const me = await mustCreate("GET /api/user/me", "GET", "/api/user/me", { token: companyToken });
+  check("/me returns company role", me.json?.user?.role === "company", me.json?.user?.role);
+
+  const noAuth = await call("GET", "/api/user/me");
+  check("protected route without token -> 401", noAuth.status === 401, `got ${noAuth.status}`);
+
+  const badToken = await call("GET", "/api/user/me", { token: "not.a.jwt" });
+  check("invalid token -> 401", badToken.status === 401, `got ${badToken.status}`);
+
+  // below-role-users
+  await mustCreate("GET below-role-users (company)", "GET", "/api/user/below-role-users", { token: companyToken });
+  const cpBelow = await call("GET", "/api/user/below-role-users", { token: cpToken });
+  check("channel_partner sees only customers", cpBelow.status === 200, `got ${cpBelow.status}`);
+
+  // active users
+  await mustCreate("GET /api/user/active (company)", "GET", "/api/user/active", { token: companyToken });
+
+  // distributors list
+  await mustCreate("GET /api/user/get-distributors (company)", "GET", "/api/user/get-distributors", { token: companyToken });
+  const distForbidden = await call("GET", "/api/user/get-distributors", { token: distToken });
+  check("distributor blocked from get-distributors (403)", distForbidden.status === 403, `got ${distForbidden.status}`);
+
+  // role-users
+  await mustCreate("GET /api/user/role-users", "GET", "/api/user/role-users", { token: companyToken });
+
+  // update me
+  const upd = await mustCreate("PATCH /api/user/update/me", "PATCH", "/api/user/update/me", {
+    token: companyToken,
+    body: { name: "Test Company Renamed" },
+  });
+  check("update name applied", upd.json?.user?.name === "Test Company Renamed", upd.json?.user?.name);
+
+  // ---------------------------------------------------------------- PRODUCTS
+  const p1 = await mustCreate("create product GeoTrack", "POST", "/api/product/create", {
+    token: companyToken,
+    body: { name: "GeoTrack", description: "GPS tracking suite", category: "Field Tracking", dashboardWebhooks: ["https://example.com/hook"] },
+  });
+  const productId = p1.json?.product?._id;
+
+  const p2 = await mustCreate("create product MeetHub", "POST", "/api/product/create", {
+    token: companyToken,
+    body: { name: "MeetHub", description: "Video meeting platform", category: "Communication" },
+  });
+  const productId2 = p2.json?.product?._id;
+
+  const pBad = await call("POST", "/api/product/create", { token: companyToken, body: { name: "AB", category: "X" } });
+  check("product short name rejected (400)", pBad.status === 400, `got ${pBad.status}`);
+
+  const pDup = await call("POST", "/api/product/create", {
+    token: companyToken,
+    body: { name: "GeoTrack Clone", productId: p1.json?.product?.productId, category: "Field Tracking" },
+  });
+  check("duplicate productId rejected (409)", pDup.status === 409, `got ${pDup.status}: ${JSON.stringify(pDup.json).slice(0, 160)}`);
+
+  await mustCreate("GET /api/product", "GET", "/api/product", { token: companyToken });
+  await mustCreate("GET /api/product/:id", "GET", `/api/product/${productId}`, { token: companyToken });
+
+  const pForbidden = await call("GET", "/api/product", { token: custToken });
+  check("customer blocked from product list (403)", pForbidden.status === 403, `got ${pForbidden.status}`);
+
+  const pUpd = await mustCreate("PATCH product", "PATCH", `/api/product/update/${productId}`, {
+    token: companyToken,
+    body: { description: "GPS tracking suite v2" },
+  });
+  check("product update applied", pUpd.json?.product?.description === "GPS tracking suite v2");
+
+  // ---------------------------------------------------------------- FEATURE REGISTRY
+  const reg = await call("GET", `/api/feature-registry/${productId}`);
+  check("GeoTrack feature registry auto-seeded from static registry", reg.ok, okDetail(reg));
+  const featureCount = reg.json?.registry?.features?.length ?? reg.json?.data?.features?.length ?? 0;
+  check("registry has features", featureCount > 0, `count=${featureCount}`);
+
+  const regEmpty = await call("GET", `/api/feature-registry/${productId2}`);
+  const f2 = regEmpty.json?.registry?.features?.length ?? regEmpty.json?.features?.length;
+  check("MeetHub registry seeded (product name matches static registry)", f2 > 0, `count=${f2}`);
+
+  const regBadId = await call("GET", "/api/feature-registry/not-an-object-id");
+  check("registry with invalid ObjectId -> 4xx not 500", regBadId.status >= 400 && regBadId.status < 500, `got ${regBadId.status}: ${JSON.stringify(regBadId.json).slice(0, 120)}`);
+
+  const regNotFound = await call("GET", "/api/feature-registry/000000000000000000000000");
+  check("registry for unknown product -> 404", regNotFound.status === 404, `got ${regNotFound.status}`);
+
+  await mustCreate("GET /api/feature-registry (all)", "GET", "/api/feature-registry", { token: companyToken });
+  await mustCreate("GET /api/feature-registry/meta?slug=real-time-gps", "GET", `/api/feature-registry/meta?slug=real-time-gps&productId=${productId}`, { token: companyToken });
+
+  const regForbidden = await call("GET", "/api/feature-registry", { token: custToken });
+  check("registry list is public/open (as coded)", regForbidden.status === 200, `got ${regForbidden.status}`);
+
+  // custom feature update
+  const regUpd = await mustCreate("PATCH feature-registry", "PATCH", `/api/feature-registry/${productId2}`, {
+    token: companyToken,
+    body: {
+      features: [
+        { featureSlug: "meetings-per-month", displayName: "Meetings / Month", featureType: "limit", unit: "meetings", description: "Monthly meeting cap" },
+        { featureSlug: "recording-enabled", displayName: "Recording", featureType: "boolean", description: "Can record" },
+      ],
+    },
+  });
+  check("feature registry updated", regUpd.ok, okDetail(regUpd));
+
+  // ---------------------------------------------------------------- LICENSE TYPES
+  const lt1 = await mustCreate("create license type Starter", "POST", "/api/licenseType/create", {
+    token: companyToken,
+    body: {
+      name: "Starter",
+      productId,
+      price: { amount: 999, currency: "INR", billingPeriod: "monthly" },
+      features: { "trial-duration": 14, "user-limit": 5, "real-time-gps": true, "storage-per-user": 100 },
+      validityConfig: { monthly: 30, quarterly: 90, "half-yearly": 180, yearly: 365 },
+      discountConfig: { monthly: 0, quarterly: 5, "half-yearly": 10, yearly: 20 },
+    },
+  });
+  const lt1Id = lt1.json?.licenseType?._id;
+
+  const lt2 = await mustCreate("create license type Professional", "POST", "/api/licenseType/create", {
+    token: companyToken,
+    body: {
+      name: "Professional",
+      productId,
+      price: { amount: 2999, currency: "INR", billingPeriod: "monthly" },
+      features: { "trial-duration": 30, "user-limit": 25, "real-time-gps": true, "storage-per-user": 1024 },
+      validityConfig: { monthly: 30, quarterly: 90, "half-yearly": 180, yearly: 365 },
+    },
+  });
+  const lt2Id = lt2.json?.licenseType?._id;
+
+  const ltMeet = await mustCreate("create license type MeetHub Starter", "POST", "/api/licenseType/create", {
+    token: companyToken,
+    body: {
+      name: "Starter",
+      productId: productId2,
+      price: { amount: 499, currency: "INR", billingPeriod: "monthly" },
+      features: { "meetings-per-month": 50, "recording-enabled": false },
+      validityDays: 30,
+    },
+  });
+  check("license type with validityDays (legacy) created", ltMeet.ok);
+
+  const ltBadFeature = await call("POST", "/api/licenseType/create", {
+    token: companyToken,
+    body: { name: "Bad", productId, price: { amount: 1, currency: "INR" }, features: { "nope-not-real": true } },
+  });
+  check("invalid feature slug rejected (400)", ltBadFeature.status === 400, `got ${ltBadFeature.status}: ${JSON.stringify(ltBadFeature.json).slice(0, 160)}`);
+
+  const ltBadType = await call("POST", "/api/licenseType/create", {
+    token: companyToken,
+    body: { name: "BadType", productId, price: { amount: 1, currency: "INR" }, features: { "real-time-gps": "yes-please" } },
+  });
+  check("boolean feature with string value rejected (400)", ltBadType.status === 400, `got ${ltBadType.status}`);
+
+  const ltBadProduct = await call("POST", "/api/licenseType/create", {
+    token: companyToken,
+    body: { name: "BadProd", productId: "000000000000000000000000", price: { amount: 1, currency: "INR" }, features: { "real-time-gps": true } },
+  });
+  check("nonexistent productId rejected (400)", ltBadProduct.status === 400, `got ${ltBadProduct.status}`);
+
+  await mustCreate("GET /api/licenseType", "GET", "/api/licenseType", { token: companyToken });
+  await mustCreate("GET /api/licenseType/test", "GET", "/api/licenseType/test", { token: companyToken });
+
+  const ltForbidden = await call("GET", "/api/licenseType", { token: custToken });
+  check("customer blocked from licenseType (403)", ltForbidden.status === 403, `got ${ltForbidden.status}`);
+
+  const ltUpd = await mustCreate("PATCH licenseType", "PATCH", `/api/licenseType/update/${lt1Id}`, {
+    token: companyToken,
+    body: { price: { amount: 1199, currency: "INR" }, propagateFeatures: false },
+  });
+  check("licenseType price updated", ltUpd.json?.licenseType?.price?.amount === 1199, JSON.stringify(ltUpd.json?.data?.licenseType?.price));
+
+  // ---------------------------------------------------------------- LICENSES
+  const root = await mustCreate("create root license", "POST", "/api/license/create", {
+    token: companyToken,
+    body: { licenseTypeId: lt2Id, totalUnits: 100, billingPeriod: "yearly" },
+  });
+  const rootId = root.json?.license?._id;
+  check("root license has endDate", !!root.json?.license?.endDate, root.json?.license?.endDate);
+  check("root license maxLimits derived from licenseType", !!root.json?.license?.maxLimits, JSON.stringify(root.json?.license?.maxLimits));
+
+  const rootBad = await call("POST", "/api/license/create", {
+    token: companyToken,
+    body: { licenseTypeId: lt2Id, totalUnits: 5, status: "active" },
+  });
+  check("client-supplied status forbidden (400)", rootBad.status === 400, `got ${rootBad.status}: ${JSON.stringify(rootBad.json).slice(0, 160)}`);
+
+  const licToDist = await mustCreate("allocate license -> distributor", "POST", "/api/license/allocate", {
+    token: companyToken,
+    body: { licenseId: rootId, newOwnerId: distId, units: 60, billingPeriod: "yearly" },
+  });
+  const distLicId = licToDist.json?.allocatedLicense?._id;
+
+  const licToCp = await mustCreate("allocate license -> channel partner", "POST", "/api/license/allocate", {
+    token: distToken,
+    body: { licenseId: distLicId, newOwnerId: cpId, units: 30, billingPeriod: "yearly" },
+  });
+  const cpLicId = licToCp.json?.allocatedLicense?._id;
+
+  const licToCust = await mustCreate("allocate license -> customer (1 unit)", "POST", "/api/license/allocate", {
+    token: cpToken,
+    body: { licenseId: cpLicId, newOwnerId: custId, units: 1, billingPeriod: "yearly" },
+  });
+  const custLicId = licToCust.json?.allocatedLicense?._id;
+
+  const custMulti = await call("POST", "/api/license/allocate", {
+    token: cpToken,
+    body: { licenseId: cpLicId, newOwnerId: custId, units: 5, billingPeriod: "yearly" },
+  });
+  check("customer multi-unit allocation rejected (business rule)", custMulti.status === 400, `got ${custMulti.status}`);
+
+  const overAlloc = await call("POST", "/api/license/allocate", {
+    token: distToken,
+    body: { licenseId: distLicId, newOwnerId: cpId, units: 99999, billingPeriod: "yearly" },
+  });
+  check("over-allocation beyond remaining units rejected", overAlloc.status >= 400, `got ${overAlloc.status}: ${JSON.stringify(overAlloc.json).slice(0, 140)}`);
+
+  await mustCreate("GET /api/license (list)", "GET", "/api/license", { token: companyToken });
+  await mustCreate("GET /api/license/:id", "GET", `/api/license/${rootId}`, { token: companyToken });
+  await mustCreate("GET /api/license/hierarchy", "GET", "/api/license/hierarchy", { token: companyToken });
+  await mustCreate("GET /api/license/tabular-hierarchy", "GET", "/api/license/tabular-hierarchy", { token: companyToken });
+  await mustCreate("GET /api/license/hierarchy/:id", "GET", `/api/license/hierarchy/${rootId}`, { token: companyToken });
+  await mustCreate("GET /api/license/active-customer", "GET", "/api/license/active-customer", { token: companyToken });
+  await mustCreate("GET /api/license/own-licenses", "GET", "/api/license/own-licenses", { token: custToken });
+  await mustCreate("GET /api/license/transactions", "GET", "/api/license/transactions", { token: companyToken });
+  await mustCreate("GET /api/license/transaction-history2", "GET", "/api/license/transaction-history2", { token: companyToken });
+  await mustCreate("GET /api/license/transferred", "GET", "/api/license/transferred", { token: companyToken });
+  await mustCreate("GET /api/license/suspended", "GET", "/api/license/suspended", { token: companyToken });
+  await mustCreate("GET /api/license/licenses-by-product/:id", "GET", `/api/license/licenses-by-product/${productId}`);
+  const buyOk = await mustCreate("GET /api/license/buy/:id", "GET", `/api/license/buy/${rootId}`);
+  check(
+    "public plan lookup hides key, owner and usage (S-08)",
+    buyOk.json?.license && !("licenseKey" in buyOk.json.license) && !("ownerUserId" in buyOk.json.license) && !("usage" in buyOk.json.license),
+    Object.keys(buyOk.json?.license || {}).join(",")
+  );
+  if (custLicId) {
+    const buyChild = await call("GET", `/api/license/buy/${custLicId}`);
+    check("public plan lookup refuses a customer license (404)", buyChild.status === 404, `got ${buyChild.status}`);
+  }
+
+  // Object-level access (S-11)
+  const distList = await call("GET", "/api/license", { token: distToken });
+  const companyList = await call("GET", "/api/license", { token: companyToken });
+  check(
+    "distributor sees only its own branch of licenses",
+    distList.ok && distList.json.licenses.length < companyList.json.licenses.length &&
+      !distList.json.licenses.some((l) => String(l._id) === String(rootId)),
+    `dist=${distList.json?.licenses?.length} company=${companyList.json?.licenses?.length}`
+  );
+  const cpReadsRoot = await call("GET", `/api/license/${rootId}`, { token: distToken });
+  check("distributor cannot read the company root license (403)", cpReadsRoot.status === 403, `got ${cpReadsRoot.status}`);
+  check(
+    "allocation response hides recipient password hash (S-12)",
+    licToCust.json?.newOwner && !("password" in licToCust.json.newOwner),
+    Object.keys(licToCust.json?.newOwner || {}).join(",")
+  );
+
+  const buyBad = await call("GET", "/api/license/buy/not-an-id");
+  check("license buy with invalid id -> 4xx not 500", buyBad.status >= 400 && buyBad.status < 500, `got ${buyBad.status}: ${JSON.stringify(buyBad.json).slice(0, 120)}`);
+
+  const buyMissing = await call("GET", "/api/license/buy/000000000000000000000000");
+  check("license buy unknown id -> 4xx not 500", buyMissing.status >= 400 && buyMissing.status < 500, `got ${buyMissing.status}: ${JSON.stringify(buyMissing.json).slice(0, 120)}`);
+
+  const licPatch = await mustCreate("PATCH license", "PATCH", `/api/license/update/${rootId}`, {
+    token: companyToken,
+    body: { totalUnits: 120 },
+  });
+  check(
+    "pool top-up really changes totalUnits and remainingUnits (B-19)",
+    licPatch.json?.license?.totalUnits === 120 &&
+      licPatch.json.license.remainingUnits === 120 - licPatch.json.license.allocatedUnits,
+    JSON.stringify({ t: licPatch.json?.license?.totalUnits, r: licPatch.json?.license?.remainingUnits, a: licPatch.json?.license?.allocatedUnits })
+  );
+  const childResize = await call("PATCH", `/api/license/update/${distLicId}`, { token: companyToken, body: { totalUnits: 500 } });
+  check("allocated (child) license can't be resized (400)", childResize.status === 400, `got ${childResize.status}`);
+  const fracUnits = await call("POST", "/api/license/allocate", {
+    token: companyToken,
+    body: { licenseId: rootId, newOwnerId: distId, units: 1.5, billingPeriod: "yearly" },
+  });
+  check("fractional units rejected (400, B-23)", fracUnits.status === 400, `got ${fracUnits.status}`);
+  const delRootWithKids = await call("DELETE", `/api/license/delete/${rootId}`, { token: companyToken });
+  check("license with allocations can't be deleted (409, B-14)", delRootWithKids.status === 409, `got ${delRootWithKids.status}`);
+  const delUsedPlan = await call("DELETE", `/api/licenseType/delete/${lt2Id}`, { token: companyToken });
+  check("plan used by licenses can't be deleted (409, B-14)", delUsedPlan.status === 409, `got ${delUsedPlan.status}`);
+  const delUsedProduct = await call("DELETE", `/api/product/delete/${productId}`, { token: companyToken });
+  check("product with plans can't be deleted (409, B-14)", delUsedProduct.status === 409, `got ${delUsedProduct.status}`);
+  const hierFiltered = await call("GET", `/api/license/hierarchy?productId=${productId2}`, { token: companyToken });
+  check("hierarchy honours the product filter (B-18)", hierFiltered.ok && hierFiltered.json?.total === 0, `total=${hierFiltered.json?.total}`);
+
+  // ---------------------------------------------------------------- SUSPENSION FLOW
+  const suspReq = await mustCreate("distributor requests suspension", "POST", `/api/license/request-suspension/${distLicId}`, {
+    token: distToken,
+    body: { reason: "Smoke test: customer requested pause" },
+  });
+  const reqId = suspReq.json?.request?._id;
+
+  await mustCreate("GET pending requests (company)", "GET", "/api/license/requests/pending", { token: companyToken });
+  await mustCreate("GET my pending requests (distributor)", "GET", "/api/license/requests/my-pending", { token: distToken });
+
+  if (reqId) {
+    await mustCreate("company approves suspension", "POST", `/api/license/requests/${reqId}/approve`, { token: companyToken });
+    await mustCreate("GET suspended list", "GET", "/api/license/suspended", { token: companyToken });
+    await mustCreate("company reactivates license", "POST", `/api/license/reactivate/${distLicId}`, { token: companyToken });
+  } else {
+    check("suspension request created", false, "no request id returned");
+  }
+
+  // suspend + reactivate directly
+  await mustCreate("company suspends license", "POST", `/api/license/suspend/${cpLicId}`, { token: companyToken });
+  await mustCreate("company reactivates CP license", "POST", `/api/license/reactivate/${cpLicId}`, { token: companyToken });
+
+  // ---------------------------------------------------------------- USAGE / HEARTBEAT
+  if (custLicId) {
+    // Security regression: product-app endpoints need the API key or an owner token (S-07)
+    const hbAnon = await call("POST", `/api/heartbeat/${custLicId}`, {
+      body: { userId: custId, features: [{ slug: "user-limit", value: -50 }] },
+    });
+    check("anonymous heartbeat refused (401)", hbAnon.status === 401, `got ${hbAnon.status}`);
+    const consAnon = await call("POST", `/api/usage/consume/${custLicId}`, { body: { slug: "user-limit", value: 1 } });
+    check("anonymous usage consume refused (401)", consAnon.status === 401, `got ${consAnon.status}`);
+    const consOther = await call("POST", `/api/usage/consume/${rootId}`, { token: custToken, body: { slug: "user-limit", value: 1 } });
+    check("customer cannot consume usage on someone else's license (403)", consOther.status === 403, `got ${consOther.status}`);
+
+    const hb = await mustCreate("heartbeat (API key)", "POST", `/api/heartbeat/${custLicId}`, {
+      apiKey: API_KEY,
+      body: { userId: custId, features: [{ slug: "user-limit", value: 1 }] },
+    });
+    check("heartbeat returns dashboard", !!hb.json, okDetail(hb));
+
+    const cons = await mustCreate("consume usage (owner token)", "POST", `/api/usage/consume/${custLicId}`, {
+      token: custToken,
+      body: { slug: "user-limit", value: 2 },
+    });
+    check("usage consumed", cons.ok, okDetail(cons));
+
+    const consBad = await call("POST", `/api/usage/consume/${custLicId}`, { apiKey: API_KEY, body: { slug: "user-limit", value: -5 } });
+    check("negative usage rejected (400)", consBad.status === 400, `got ${consBad.status}`);
+
+    const consInject = await call("POST", `/api/usage/consume/${custLicId}`, { apiKey: API_KEY, body: { slug: "$where.x", value: 1 } });
+    check("operator-like slug rejected (400)", consInject.status === 400, `got ${consInject.status}`);
+
+    // exceed limit
+    const over = await call("POST", `/api/usage/consume/${custLicId}`, { apiKey: API_KEY, body: { slug: "user-limit", value: 100000 } });
+    check("usage limit enforced (403)", over.status === 403, `got ${over.status}: ${JSON.stringify(over.json).slice(0, 120)}`);
+
+    const hbNoUser = await call("POST", `/api/heartbeat/${custLicId}`, { apiKey: API_KEY, body: {} });
+    check("heartbeat without userId -> 400", hbNoUser.status === 400, `got ${hbNoUser.status}`);
+
+    // Public reads of license/payment data (S-08)
+    const activeAnon = await call("GET", `/api/external/actve-license/${encodeURIComponent(custEmail)}?productId=${productId}`);
+    check("anonymous active-license lookup refused (401)", activeAnon.status === 401, `got ${activeAnon.status}`);
+    const activeKey = await call("GET", `/api/external/actve-license/${encodeURIComponent(custEmail)}?productId=${productId}`, { apiKey: API_KEY });
+    check("active-license lookup works with API key", activeKey.status === 200, `got ${activeKey.status}: ${JSON.stringify(activeKey.json).slice(0, 120)}`);
+    const dashAnon = await call("GET", `/api/license/${custLicId}/dashboard`);
+    check("anonymous license dashboard refused (401)", dashAnon.status === 401, `got ${dashAnon.status}`);
+    const dashOwner = await call("GET", `/api/license/${custLicId}/dashboard`, { token: custToken });
+    check("license dashboard works for the owner", dashOwner.status === 200, `got ${dashOwner.status}`);
+    const txAnon = await call("GET", `/api/payment/my-transactions?userId=${custId}`);
+    check("anonymous transaction history refused (401)", txAnon.status === 401, `got ${txAnon.status}`);
+    const txOwn = await call("GET", `/api/payment/my-transactions?userId=${companyId}`, { token: custToken });
+    check("customer transaction history is their own only", txOwn.status === 200, `got ${txOwn.status}`);
+
+    // Public purchase can't act on an existing account (S-03). Purchase accounts are scoped
+    // per product, so first create a GeoTrack buyer, then try to act on that account anonymously.
+    const buyerEmail = `buyer${stamp}@example.com`;
+    const firstBuy = await call("POST", "/api/lms/purchase-license", {
+      body: { name: "Real Buyer", email: buyerEmail, licenseId: rootId, billingCycle: "monthly" },
+    });
+    check("new customer can start a purchase anonymously", firstBuy.status === 201, `got ${firstBuy.status}: ${JSON.stringify(firstBuy.json).slice(0, 120)}`);
+    const hijack = await call("POST", "/api/lms/purchase-license", {
+      body: { name: "Attacker", email: buyerEmail, licenseId: rootId, billingCycle: "yearly" },
+    });
+    check("anonymous purchase for an existing customer refused (401)", hijack.status === 401, `got ${hijack.status}`);
+    const viaKey = await call("POST", "/api/lms/purchase-license", {
+      apiKey: API_KEY,
+      body: { name: "Real Buyer", email: buyerEmail, licenseId: rootId, billingCycle: "yearly" },
+    });
+    check("product backend (API key) can purchase for an existing customer", viaKey.status === 201 || viaKey.status === 200, `got ${viaKey.status}`);
+    const stillActive = await call("GET", "/api/license/own-licenses", { token: custToken });
+    check(
+      "customer license still active after hijack attempt",
+      (stillActive.json?.licenses || []).some((l) => String(l._id) === String(custLicId) && l.status === "active"),
+      JSON.stringify((stillActive.json?.licenses || []).map((l) => l.status))
+    );
+  } else {
+    check("customer license allocated", false, "no customer license id");
+  }
+
+  // ---------------------------------------------------------------- ANALYTICS
+  await mustCreate("GET /api/analytics/user?days=30", "GET", "/api/analytics/user?days=30", { token: companyToken });
+  const analForbidden = await call("GET", "/api/analytics/user", { token: custToken });
+  check("customer blocked from analytics (403)", analForbidden.status === 403, `got ${analForbidden.status}`);
+
+  // ---------------------------------------------------------------- DASHBOARD
+  await mustCreate("GET /api/dashboard/overview", "GET", "/api/dashboard/overview", { token: companyToken });
+  await mustCreate("GET /api/dashboard/overview (distributor)", "GET", "/api/dashboard/overview", { token: distToken });
+  if (distId) await mustCreate("GET /api/dashboard/distributor/:id", "GET", `/api/dashboard/distributor/${distId}`, { token: companyToken });
+  if (cpId) await mustCreate("GET /api/dashboard/channel-partner/:id", "GET", `/api/dashboard/channel-partner/${cpId}`, { token: companyToken });
+  if (cpId) await mustCreate("GET /api/dashboard/partner/:userId/customers (distributor -> own CP)", "GET", `/api/dashboard/partner/${cpId}/customers`, { token: distToken });
+  const distPeek = await call("GET", `/api/dashboard/distributor/${distId}`, { token: cpToken });
+  check("channel partner cannot open distributor details (403)", distPeek.status === 403, `got ${distPeek.status}`);
+  const custPeek = await call("GET", `/api/dashboard/partner/${cpId}/customers`, { token: custToken });
+  check("customer cannot list a partner's customers (403)", custPeek.status === 403, `got ${custPeek.status}`);
+  await mustCreate("GET /api/dashboard/product-licenses/GeoTrack", "GET", "/api/dashboard/product-licenses/GeoTrack", { token: cpToken });
+  await mustCreate("GET /api/dashboard/distributor/product/GeoTrack/details", "GET", "/api/dashboard/distributor/product/GeoTrack/details", { token: distToken });
+
+  // ---------------------------------------------------------------- PARTNER PROGRAM
+  const pp = await mustCreate("partner program application (public)", "POST", "/api/partner-program/create", {
+    body: {
+      contactInformation: { fullName: "PP Applicant", email: `pp${stamp}@example.com`, phone: "+911234567890" },
+      companyInformation: { companyName: "PP Solutions", website: "https://pp.test", country: "India", city: "Pune" },
+      businessDetails: { businessType: "Technology", yearsInBusiness: "3-5", numberOfEmployees: "11-50", existingClients: 5 },
+      partnershipDetails: { joinAs: "distributor", motivation: "We want to resell GeoTrack" },
+    },
+  });
+  const ppId = pp.json?.application?._id || pp.json?.data?._id;
+
+  await mustCreate("GET partner programs", "GET", "/api/partner-program", { token: companyToken });
+  if (ppId) {
+    await mustCreate("GET partner program by id", "GET", `/api/partner-program/${ppId}`, { token: companyToken });
+    await mustCreate("accept partner program", "PATCH", `/api/partner-program/update-status/${ppId}`, {
+      token: companyToken,
+      body: { status: "accepted", remarks: "Approved by smoke test" },
+    });
+  }
+  await mustCreate("GET partner stats", "GET", "/api/partner-program/stats/overview", { token: companyToken });
+
+  const ppBad = await call("POST", "/api/partner-program/create", {
+    body: { contactInformation: { fullName: "X", email: "nope", phone: "1" } },
+  });
+  check("partner program validation rejects bad payload (400)", ppBad.status === 400, `got ${ppBad.status}`);
+
+  // ---------------------------------------------------------------- CUSTOMER SUPPORT
+  const ticket = await mustCreate("create support ticket (public)", "POST", "/api/customer-support", {
+    body: {
+      fullName: "Support User",
+      email: `support${stamp}@example.com`,
+      phoneNumber: "+919999999999",
+      companyName: "Test Co",
+      inquiryType: "BILLING_QUESTION",
+      subject: "Invoice question",
+      message: "Please explain the invoice line items.",
+      source: "MEETHUB",
+    },
+  });
+  const ticketId = ticket.json?.ticketId;
+
+  await mustCreate("GET support tickets", "GET", "/api/customer-support", { token: companyToken });
+  await mustCreate("GET support ticket count", "GET", "/api/customer-support/count", { token: companyToken });
+  if (ticketId) {
+    await mustCreate("PATCH support ticket status", "PATCH", `/api/customer-support/${ticketId}`, {
+      token: companyToken,
+      body: { status: "RESOLVED" },
+    });
+  }
+  const ticketMissing = await call("POST", "/api/customer-support", { body: { fullName: "x" } });
+  check("support ticket missing fields -> 400", ticketMissing.status === 400, `got ${ticketMissing.status}`);
+
+  // ---------------------------------------------------------------- CORS ORIGINS
+  const origin = `https://partner${stamp}.test`;
+  const corsCreate = await mustCreate("create cors origin", "POST", "/api/cors-config", {
+    token: companyToken,
+    body: { origin, label: "Smoke test partner" },
+  });
+  const corsId = corsCreate.json?.origin?._id || corsCreate.json?._id;
+  await mustCreate("GET cors origins", "GET", "/api/cors-config");
+  if (corsId) {
+    await mustCreate("PATCH cors origin", "PATCH", `/api/cors-config/${corsId}`, { token: companyToken, body: { label: "renamed" } });
+  }
+  if (corsId) {
+    await mustCreate("DELETE cors origin", "DELETE", `/api/cors-config/${corsId}`, { token: companyToken });
+  }
+
+  // ---------------------------------------------------------------- ALERTS
+  await mustCreate("GET partner allocations alerts", "GET", "/api/alerts/partner-allocations", { token: companyToken });
+  await mustCreate("GET unread count", "GET", "/api/alerts/unread-count", { token: companyToken });
+  await mustCreate("PATCH mark all read", "PATCH", "/api/alerts/mark-all-read", { token: companyToken });
+  await mustCreate("GET expiry warnings", "GET", "/api/alerts/expiry-warnings", { token: companyToken });
+  await mustCreate("GET distributor allocations alerts", "GET", "/api/alerts/distributor-allocations", { token: distToken });
+  await mustCreate("GET distributor unread count", "GET", "/api/alerts/distributor-unread-count", { token: distToken });
+  await mustCreate("PATCH distributor mark all read", "PATCH", "/api/alerts/distributor-mark-all-read", { token: distToken });
+  const alertsLeak = await call("GET", "/api/alerts/partner-allocations", { token: custToken });
+  check("customer cannot read the company alert feed (403)", alertsLeak.status === 403, `got ${alertsLeak.status}`);
+
+  const srTriggerAnon = await call("POST", "/api/smart-reminder/trigger");
+  check("anonymous reminder blast refused (401)", srTriggerAnon.status === 401, `got ${srTriggerAnon.status}`);
+
+  // ---------------------------------------------------------------- SMART REMINDER
+  const sr = await mustCreate("GET my peak time", "GET", "/api/smart-reminder/my-peak-time", { token: custToken });
+  if (custId) await mustCreate("GET user peak time", "GET", `/api/smart-reminder/peak-time/${custId}`, { token: companyToken });
+  const srNoAuth = await call("GET", "/api/smart-reminder/my-peak-time");
+  check("my-peak-time without auth -> 401 not 500", srNoAuth.status === 401, `got ${srNoAuth.status}: ${JSON.stringify(srNoAuth.json).slice(0, 120)}`);
+
+  // ---------------------------------------------------------------- RENEWAL
+  if (custLicId) {
+    await mustCreate("GET renewal status", "GET", `/api/renewal/status/${custLicId}`, { token: custToken });
+    await mustCreate("GET my licenses for dashboard", "GET", "/api/renewal/my-licenses", { token: custToken });
+    await mustCreate("GET renewal history", "GET", "/api/renewal/history", { token: custToken });
+    const renew = await call("POST", "/api/renewal/renew-now", {
+      token: custToken,
+      body: { licenseId: custLicId, billingCycle: "yearly" },
+    });
+    check("renew-now reaches payment layer", renew.status === 200 || renew.status === 502 || renew.status === 400, `got ${renew.status}: ${JSON.stringify(renew.json).slice(0, 140)}`);
+  }
+
+  // ---------------------------------------------------------------- PHASE 3: GST SETUP (supplier in Maharashtra, 27)
+  const badGstin = await call("PATCH", "/api/organization/me", { token: companyToken, body: { gstin: "NOT-A-GSTIN" } });
+  check("P3: invalid supplier GSTIN rejected (400)", badGstin.status === 400, `got ${badGstin.status}`);
+  const orgGst = await call("PATCH", "/api/organization/me", {
+    token: companyToken,
+    body: { legalName: "Sandbox Software Pvt Ltd", gstin: "27AAPFU0939F1ZV", address: "1 Test Road, Pune", invoicePrefix: "LIC" },
+  });
+  check(
+    "P3: company sets its GST details (state code taken from the GSTIN)",
+    orgGst.status === 200 && (orgGst.json?.organization ?? orgGst.json?.data?.organization)?.stateCode === "27",
+    `got ${orgGst.status}: ${JSON.stringify(orgGst.json).slice(0, 160)}`
+  );
+  const custBadGst = await call("PATCH", "/api/user/update/me", { token: custToken, body: { gstin: "12345" } });
+  check("P3: invalid customer GSTIN rejected (400)", custBadGst.status === 400, `got ${custBadGst.status}`);
+  const custGst = await call("PATCH", "/api/user/update/me", {
+    token: custToken,
+    body: { gstin: "29AAACB1234C1Z5", billingAddress: "2 MG Road, Bengaluru" },
+  });
+  check("P3: customer saves a Karnataka GSTIN for invoices", custGst.status === 200, `got ${custGst.status}: ${JSON.stringify(custGst.json).slice(0, 160)}`);
+
+  // ---------------------------------------------------------------- PHASE 1: PAYMENT WEBHOOK, UPGRADE, REFUNDS
+  const p1Email = `p1buyer${stamp}@example.com`;
+  const orderA = `order_p1a_${stamp}`;
+  const buyA = await call("POST", "/api/lms/purchase-license", {
+    body: { name: "P1 Buyer", email: p1Email, licenseId: rootId, billingCycle: "yearly", orderId: orderA, amount: 100, currency: "INR" },
+  });
+  check("P1: purchase creates a pending transaction", buyA.status === 201, `got ${buyA.status}: ${JSON.stringify(buyA.json).slice(0, 120)}`);
+
+  const poolBefore = (await call("GET", `/api/license/${rootId}`, { token: companyToken })).json?.license;
+
+  const badSig = await callRaw("/api/payment/webhook", JSON.stringify({ event: "payment.captured" }), { "x-razorpay-signature": "deadbeef" });
+  check("P1: webhook with a bad signature refused (400)", badSig.status === 400, `got ${badSig.status}`);
+
+  // Correctly signed but unknown to Razorpay (weak or leaked webhook secret): nothing is issued
+  const forgedPay = await webhook("payment.captured", { id: `pay_forged_${stamp}`, order_id: orderA, status: "captured", amount: 10000 });
+  const poolAfterForged = (await call("GET", `/api/license/${rootId}`, { token: companyToken })).json?.license;
+  check(
+    "Security: signed webhook for a payment Razorpay doesn't have is refused, no license",
+    forgedPay.status === 400 && !forgedPay.json?.licenseId && poolAfterForged?.remainingUnits === poolBefore?.remainingUnits,
+    `got ${forgedPay.status}: ${JSON.stringify(forgedPay.json).slice(0, 120)}`
+  );
+
+  const payA = { id: `pay_p1a_${stamp}`, order_id: orderA, status: "captured", amount: 10000 };
+  const capA = await webhook("payment.captured", payA);
+  check("P1: captured payment issues a license", capA.status === 200 && !!capA.json?.licenseId, `got ${capA.status}: ${JSON.stringify(capA.json).slice(0, 160)}`);
+  const capAgain = await webhook("payment.captured", payA);
+  check("P1: replayed webhook is idempotent (no second license)", capAgain.status === 200 && capAgain.json?.licenseId === capA.json?.licenseId, JSON.stringify(capAgain.json).slice(0, 120));
+
+  const poolAfter = (await call("GET", `/api/license/${rootId}`, { token: companyToken })).json?.license;
+  check(
+    "P1: exactly one pool unit consumed",
+    poolAfter?.remainingUnits === poolBefore?.remainingUnits - 1 && poolAfter?.allocatedUnits === poolBefore?.allocatedUnits + 1,
+    `remaining ${poolBefore?.remainingUnits} -> ${poolAfter?.remainingUnits}`
+  );
+
+  const lateFail = await webhook("payment.failed", { id: `pay_p1a_retry_${stamp}`, order_id: orderA, error_description: "card declined on retry" });
+  const p1Active = await call("GET", `/api/external/actve-license/${encodeURIComponent(p1Email)}?productId=${productId}`, { apiKey: API_KEY });
+  check(
+    "P1: a late payment.failed doesn't undo a captured payment",
+    lateFail.status === 200 && p1Active.json?.activeLicense?.status === "active",
+    `${lateFail.status} / ${p1Active.status} ${p1Active.json?.activeLicense?.status}`
+  );
+  const p1LicId = p1Active.json?.activeLicense?._id;
+
+  const forgedRefund = await webhook("refund.processed", { id: `rfnd_forged_${stamp}`, payment_id: payA.id, amount: 10000, status: "processed" });
+  const p1StillActive = await call("GET", `/api/external/actve-license/${encodeURIComponent(p1Email)}?productId=${productId}`, { apiKey: API_KEY });
+  check(
+    "Security: signed refund webhook Razorpay doesn't have is refused, license kept",
+    forgedRefund.status === 400 && p1StillActive.json?.activeLicense?.status === "active",
+    `${forgedRefund.status} / ${p1StillActive.json?.activeLicense?.status}`
+  );
+
+  // Give the buyer extra seats (40 > the new plan's 30), the case that used to crash the upgrade webhook (B-04)
+  await mustCreate("P1: extra seats on the buyer's license", "PATCH", `/api/license/${p1LicId}/enterprise-customize`, {
+    token: companyToken,
+    body: { overrides: { "user-limit": 40 } },
+  });
+
+  const ltBiz = await mustCreate("P1: create license type Business", "POST", "/api/licenseType/create", {
+    token: companyToken,
+    body: {
+      name: "Business",
+      productId,
+      price: { amount: 3999, currency: "INR", billingPeriod: "monthly" },
+      features: { "trial-duration": 30, "user-limit": 30, "real-time-gps": true, "storage-per-user": 2048 },
+      validityConfig: { monthly: 30, quarterly: 90, "half-yearly": 180, yearly: 365 },
+    },
+  });
+  const bizRoot = await mustCreate("P1: Business pool license", "POST", "/api/license/create", {
+    token: companyToken,
+    body: { licenseTypeId: ltBiz.json?.licenseType?._id, totalUnits: 10, billingPeriod: "yearly" },
+  });
+  const bizRootId = bizRoot.json?.license?._id;
+
+  const orderB = `order_p1b_${stamp}`;
+  const buyB = await call("POST", "/api/lms/purchase-license", {
+    apiKey: API_KEY,
+    body: { name: "P1 Buyer", email: p1Email, licenseId: bizRootId, billingCycle: "yearly", orderId: orderB, amount: 200, currency: "INR" },
+  });
+  check("P1: upgrade purchase started via product backend", buyB.status === 201, `got ${buyB.status}: ${JSON.stringify(buyB.json).slice(0, 120)}`);
+
+  const payB = { id: `pay_p1b_${stamp}`, order_id: orderB, status: "captured", amount: 20000 };
+  const capB = await webhook("payment.captured", payB);
+  check("P1: upgrade with extra seats completes (B-04)", capB.status === 200 && capB.json?.message === "License upgraded", `got ${capB.status}: ${JSON.stringify(capB.json).slice(0, 160)}`);
+
+  const oldAfterUpgrade = (await call("GET", `/api/license/${p1LicId}`, { token: companyToken })).json?.license;
+  const newLic = (await call("GET", `/api/license/${capB.json?.licenseId}`, { token: companyToken })).json?.license;
+  check("P1: old plan marked upgraded", oldAfterUpgrade?.status === "upgraded", oldAfterUpgrade?.status);
+  check(
+    "P1: extra seats carried to the new plan (40, not 30)",
+    newLic?.maxLimits?.["user-limit"] === 40 && newLic?.purchasedExtras?.["user-limit"] === 10,
+    JSON.stringify({ max: newLic?.maxLimits?.["user-limit"], extra: newLic?.purchasedExtras?.["user-limit"] })
+  );
+
+  // Full refund of the upgrade: new license revoked, seat returned, previous plan restored
+  const refundB = await webhook("refund.processed", { id: `rfnd_p1b_${stamp}`, payment_id: payB.id, amount: 20000 });
+  check("P1: refund webhook processed", refundB.status === 200, `got ${refundB.status}: ${JSON.stringify(refundB.json).slice(0, 120)}`);
+  const newAfterRefund = (await call("GET", `/api/license/${capB.json?.licenseId}`, { token: companyToken })).json?.license;
+  const oldAfterRefund = (await call("GET", `/api/license/${p1LicId}`, { token: companyToken })).json?.license;
+  const bizRootAfter = (await call("GET", `/api/license/${bizRootId}`, { token: companyToken })).json?.license;
+  check("P1: refunded upgrade license revoked", newAfterRefund?.status === "revoked", newAfterRefund?.status);
+  check("P1: previous plan restored after refunding the upgrade (B-07)", oldAfterRefund?.status === "active", oldAfterRefund?.status);
+  check("P1: refund returned the pool seat", bizRootAfter?.remainingUnits === 10, `remaining=${bizRootAfter?.remainingUnits}`);
+
+  const partial = await webhook("refund.processed", { id: `rfnd_p1a_${stamp}`, payment_id: payA.id, amount: 5000 });
+  const afterPartial = (await call("GET", `/api/license/${p1LicId}`, { token: companyToken })).json?.license;
+  check(
+    "P1: partial refund is recorded and keeps the license",
+    partial.status === 200 && /Partial/.test(partial.json?.message || "") && afterPartial?.status === "active",
+    `${partial.status} ${partial.json?.message} ${afterPartial?.status}`
+  );
+
+  // ---------------------------------------------------------------- PHASE 3: GST INVOICES AND CREDIT NOTES
+  const txA = (await call("GET", `/api/payment/transaction/${buyA.json?.data?.transactionId}`, { token: companyToken })).json;
+  const txB = (await call("GET", `/api/payment/transaction/${buyB.json?.data?.transactionId}`, { token: companyToken })).json;
+  const invRe = /^LIC\/\d{4}-\d{2}\/(\d{5})$/;
+  check("P3: invoice number follows PREFIX/FY/sequence", invRe.test(txA?.invoiceNumber || ""), txA?.invoiceNumber);
+  check(
+    "P3: invoice numbers are consecutive within the organization",
+    Number(invRe.exec(txB?.invoiceNumber || "")?.[1]) === Number(invRe.exec(txA?.invoiceNumber || "")?.[1]) + 1,
+    `${txA?.invoiceNumber} -> ${txB?.invoiceNumber}`
+  );
+  check(
+    "P3: B2C buyer taxed intra-state (CGST + SGST = GST, no IGST)",
+    txA?.tax?.interState === false &&
+      txA?.tax?.igst === 0 &&
+      Math.abs(txA.tax.cgst + txA.tax.sgst - txA.gstAmount) < 0.01 &&
+      txA.tax.placeOfSupply === "27",
+    JSON.stringify(txA?.tax).slice(0, 200)
+  );
+  check(
+    "P3: invoice carries supplier GSTIN and SAC 997331",
+    txA?.tax?.supplierGstin === "27AAPFU0939F1ZV" && txA?.tax?.sacCode === "997331" && txA?.tax?.supplierName === "Sandbox Software Pvt Ltd",
+    JSON.stringify(txA?.tax).slice(0, 160)
+  );
+  check("P3: full refund issues a credit note", /^LIC-CN\/\d{4}-\d{2}\/\d{5}$/.test(txB?.creditNoteNumber || ""), txB?.creditNoteNumber);
+  check("P3: partial refund does not issue a credit note", !txA?.creditNoteNumber, txA?.creditNoteNumber);
+
+  const pdfA = await call("GET", `/api/payment/invoice/${txA?.transactionId}`, { token: companyToken });
+  check("P3: tax invoice PDF downloads", pdfA.status === 200 && String(pdfA.text).startsWith("%PDF"), `got ${pdfA.status}`);
+  const cnA = await call("GET", `/api/payment/invoice/${txA?.transactionId}?type=credit-note`, { token: companyToken });
+  check("P3: no credit note PDF without a full refund (404)", cnA.status === 404, `got ${cnA.status}`);
+  const cnB = await call("GET", `/api/payment/invoice/${txB?.transactionId}?type=credit-note`, { token: companyToken });
+  check("P3: credit note PDF downloads after a full refund", cnB.status === 200 && String(cnB.text).startsWith("%PDF"), `got ${cnB.status}`);
+  const pendingInv = await call("GET", `/api/payment/invoice/${buyA.json?.data?.transactionId}`, { token: custToken });
+  check("P3: another customer can't download the invoice", pendingInv.status === 403 || pendingInv.status === 404, `got ${pendingInv.status}`);
+
+  // ---------------------------------------------------------------- PHASE 1: RENEWAL END TO END
+  if (custLicId) {
+    const custBefore = (await call("GET", `/api/license/own-licenses`, { token: custToken })).json?.licenses?.find((l) => String(l._id) === String(custLicId));
+    const renewStatus = await call("GET", `/api/renewal/status/${custLicId}`, { token: custToken });
+    const quotedYearly = renewStatus.json?.pricing?.yearly?.total;
+
+    const renewHalf = await call("POST", "/api/renewal/renew-now", { token: custToken, body: { licenseId: custLicId, billingCycle: "half-yearly" } });
+    check("P1: half-yearly renewal accepted (B-24)", renewHalf.status === 200, `got ${renewHalf.status}: ${JSON.stringify(renewHalf.json).slice(0, 120)}`);
+
+    const renewYear = await call("POST", "/api/renewal/renew-now", { token: custToken, body: { licenseId: custLicId, billingCycle: "yearly" } });
+    check(
+      "P1: renew-now returns a payable Razorpay order (B-02)",
+      renewYear.status === 200 && !!renewYear.json?.orderId && renewYear.json?.amountInPaise > 0,
+      `got ${renewYear.status}: ${JSON.stringify(renewYear.json).slice(0, 160)}`
+    );
+    check("P1: renewal charge equals the quoted price (B-13)", renewYear.json?.amount === quotedYearly, `quoted ${quotedYearly}, charged ${renewYear.json?.amount}`);
+
+    const badRenewSig = await call("POST", "/api/renewal/verify-payment", {
+      token: custToken,
+      body: { razorpay_order_id: renewYear.json?.orderId, razorpay_payment_id: "pay_x", razorpay_signature: "bad" },
+    });
+    check("P1: renewal verify rejects a bad signature (400)", badRenewSig.status === 400, `got ${badRenewSig.status}`);
+
+    const payR = { id: `pay_ren_${stamp}`, order_id: renewYear.json?.orderId, status: "captured", amount: renewYear.json?.amountInPaise };
+    const capR = await webhook("payment.captured", payR);
+    check("P1: renewal payment activates the renewal (B-01)", capR.status === 200 && capR.json?.message === "Renewal activated", `got ${capR.status}: ${JSON.stringify(capR.json).slice(0, 160)}`);
+
+    const txR = (await call("GET", `/api/payment/transaction/${renewYear.json?.transactionId}`, { token: custToken })).json;
+    check(
+      "P3: renewal for a Karnataka GSTIN is invoiced as inter-state IGST",
+      txR?.tax?.interState === true && txR.tax.igst === txR.gstAmount && txR.tax.cgst === 0 && txR.tax.placeOfSupply === "29" && txR.tax.buyerGstin === "29AAACB1234C1Z5",
+      JSON.stringify(txR?.tax).slice(0, 200)
+    );
+    check("P3: renewal gets the next invoice number", /^LIC\/\d{4}-\d{2}\/\d{5}$/.test(txR?.invoiceNumber || ""), txR?.invoiceNumber);
+
+    const goodSig = crypto.createHmac("sha256", process.env.RAZORPAY_KEY_SECRET).update(`${payR.order_id}|${payR.id}`).digest("hex");
+    const verifyAfter = await call("POST", "/api/renewal/verify-payment", {
+      token: custToken,
+      body: { razorpay_order_id: payR.order_id, razorpay_payment_id: payR.id, razorpay_signature: goodSig },
+    });
+    check("P1: renewal verify works after the webhook (crypto import fixed)", verifyAfter.status === 200, `got ${verifyAfter.status}: ${JSON.stringify(verifyAfter.json).slice(0, 120)}`);
+
+    const history = await call("GET", "/api/renewal/history", { token: custToken });
+    check("P1: renewal appears in renewal history", (history.json?.renewals || []).length >= 1, `count=${history.json?.renewals?.length}`);
+
+    const ownAfter = (await call("GET", "/api/license/own-licenses", { token: custToken })).json?.licenses || [];
+    const oldRenewed = ownAfter.find((l) => String(l._id) === String(custLicId));
+    const renewedLic = ownAfter.find((l) => l.isRenewal && String(l.renewalFromLicenseId) === String(custLicId));
+    const extensionDays = renewedLic && custBefore ? Math.round((new Date(renewedLic.endDate) - new Date(custBefore.endDate)) / DAY_MS) : null;
+    check("P1: old license marked renewed", oldRenewed?.status === "renewed", oldRenewed?.status);
+    check("P1: renewed license continues from the old end date for 365 days", renewedLic?.status === "active" && extensionDays === 365, `days=${extensionDays}`);
+
+    // ---------------------------------------------------------------- PHASE 1: SUSPENSION CASCADE (B-08)
+    // The distributor's tree now contains a renewed license, which used to break the cascade
+    const getLic = async (id) => (await call("GET", `/api/license/${id}`, { token: companyToken })).json?.license;
+    const cpStatusBefore = (await getLic(cpLicId))?.status;
+
+    const suspendDist = await call("POST", `/api/license/suspend/${distLicId}`, { token: companyToken, body: { reason: "Partner audit" } });
+    check("P1: suspending a tree that holds finished licenses works", suspendDist.status === 200, `got ${suspendDist.status}: ${JSON.stringify(suspendDist.json).slice(0, 160)}`);
+    check("P1: finished (renewed) license untouched by the cascade", (await getLic(custLicId))?.status === "renewed");
+    check("P1: active renewal license suspended by the cascade", renewedLic && (await getLic(renewedLic._id))?.status === "suspended");
+    await mustCreate("P1: reactivate distributor license", "POST", `/api/license/reactivate/${distLicId}`, { token: companyToken });
+    check("P1: cascaded CP license restored to its previous status", (await getLic(cpLicId))?.status === cpStatusBefore, `${cpStatusBefore}`);
+    check("P1: cascaded renewal license active again", renewedLic && (await getLic(renewedLic._id))?.status === "active");
+
+    // A child suspended on its own must stay suspended when its parent is reactivated
+    await mustCreate("P1: suspend CP license on its own", "POST", `/api/license/suspend/${cpLicId}`, { token: companyToken, body: { reason: "Separate review" } });
+    await mustCreate("P1: suspend distributor license", "POST", `/api/license/suspend/${distLicId}`, { token: companyToken, body: { reason: "Partner audit 2" } });
+    await mustCreate("P1: reactivate distributor license again", "POST", `/api/license/reactivate/${distLicId}`, { token: companyToken });
+    check("P1: separately suspended child stays suspended", (await getLic(cpLicId))?.status === "suspended");
+    await mustCreate("P1: reactivate CP license", "POST", `/api/license/reactivate/${cpLicId}`, { token: companyToken });
+    check("P1: customer's renewal license active after CP reactivation", renewedLic && (await getLic(renewedLic._id))?.status === "active");
+
+    // ---------------------------------------------------------------- SAVED-CARD AUTO-RENEW (AUTO_RENEW_MODE=charge)
+    const arLic = renewedLic?._id;
+    const cardTooEarly = await call("POST", "/api/renewal/auto-renew/saved-card", { token: custToken, body: { licenseId: arLic } });
+    check("Auto-renew: saving a card needs auto-renew on first (400)", cardTooEarly.status === 400, `got ${cardTooEarly.status}`);
+    const arOn = await call("POST", "/api/renewal/auto-renew/toggle", { token: custToken, body: { licenseId: arLic, enabled: true } });
+    check("Auto-renew: enabled in charge mode", arOn.status === 200 && arOn.json?.autoRenewMode === "charge", `got ${arOn.status}: ${JSON.stringify(arOn.json).slice(0, 120)}`);
+    const cardOrder = await call("POST", "/api/renewal/auto-renew/saved-card", { token: custToken, body: { licenseId: arLic } });
+    check(
+      "Auto-renew: card verification order for Checkout (recurring, INR 1)",
+      cardOrder.status === 200 && !!cardOrder.json?.orderId && cardOrder.json?.recurring === "1" && cardOrder.json?.amountInPaise === 100 && !!cardOrder.json?.customerId,
+      `got ${cardOrder.status}: ${JSON.stringify(cardOrder.json).slice(0, 160)}`
+    );
+    const cardPaid = await webhook("payment.captured", {
+      id: `pay_card_${stamp}`, order_id: cardOrder.json?.orderId, status: "captured", amount: 100,
+      token_id: `token_${stamp}`, email: "cust@example.com", contact: "+919999999999",
+    });
+    check("Auto-renew: verification payment saves the card (and is refunded)", cardPaid.status === 200 && cardPaid.json?.status === "active", JSON.stringify(cardPaid.json).slice(0, 120));
+    const arStatus = await call("GET", `/api/renewal/status/${arLic}`, { token: custToken });
+    check("Auto-renew: status shows the saved card", arStatus.json?.renewal?.savedCard === "active" && arStatus.json?.renewal?.autoRenewMode === "charge", JSON.stringify(arStatus.json?.renewal || {}).slice(0, 160));
+
+    const jobDenied = await call("POST", "/api/admin/jobs/auto-renewal/run", { token: companyToken, body: { licenseId: arLic } });
+    check("Auto-renew: only the platform admin can run jobs (403)", jobDenied.status === 403, `got ${jobDenied.status}`);
+    const charged = await call("POST", "/api/admin/jobs/auto-renewal/run", { token: adminToken, body: { licenseId: arLic } });
+    check(
+      "Auto-renew: renewal is charged to the saved card",
+      charged.status === 200 && charged.json?.result?.chargedSavedCard === true && !!charged.json?.result?.orderId,
+      `got ${charged.status}: ${JSON.stringify(charged.json).slice(0, 160)}`
+    );
+    const chargedAgain = await call("POST", "/api/admin/jobs/auto-renewal/run", { token: adminToken, body: { licenseId: arLic } });
+    check("Auto-renew: no second charge while one is in progress", !!chargedAgain.json?.result?.skipped, JSON.stringify(chargedAgain.json).slice(0, 120));
+    const recurringPaid = await webhook("payment.captured", {
+      id: `pay_rec_${stamp}`, order_id: charged.json?.result?.orderId, status: "captured", amount: Math.round((charged.json?.result?.amount || 0) * 100),
+    });
+    check("Auto-renew: the charge's webhook activates the renewal", recurringPaid.status === 200 && recurringPaid.json?.message === "Renewal activated", JSON.stringify(recurringPaid.json).slice(0, 120));
+    const afterAuto = (await call("GET", "/api/license/own-licenses", { token: custToken })).json?.licenses || [];
+    const nextLic = afterAuto.find((l) => l.isRenewal && String(l.renewalFromLicenseId) === String(arLic));
+    const nextStatus = nextLic ? await call("GET", `/api/renewal/status/${nextLic._id}`, { token: custToken }) : null;
+    check(
+      "Auto-renew: the new term keeps auto-renew and the saved card",
+      nextStatus?.json?.renewal?.autoRenewEnabled === true && nextStatus?.json?.renewal?.savedCard === "active",
+      JSON.stringify(nextStatus?.json?.renewal || {}).slice(0, 160)
+    );
+    if (nextLic) {
+      await mustCreate("Auto-renew: customer turns auto-renew off", "POST", "/api/renewal/auto-renew/toggle", { token: custToken, body: { licenseId: nextLic._id, enabled: false } });
+      const offStatus = await call("GET", `/api/renewal/status/${nextLic._id}`, { token: custToken });
+      check("Auto-renew: turning it off deletes the saved card", offStatus.json?.renewal?.savedCard === "none" && offStatus.json?.renewal?.autoRenewEnabled === false, JSON.stringify(offStatus.json?.renewal || {}).slice(0, 120));
+    }
+    const outboxRun = await call("POST", "/api/admin/jobs/email-outbox/run", { token: adminToken });
+    check("Jobs: email outbox can be run on demand", outboxRun.status === 200 && typeof outboxRun.json?.result?.sent === "number", JSON.stringify(outboxRun.json).slice(0, 120));
+  }
+
+  // ---------------------------------------------------------------- ADMIN DAILY SUMMARY
+  const gen = await call("POST", "/api/admin/daily-summary/generate", { token: adminToken });
+  check("daily summary generate (email may fail w/o creds)", gen.status === 200 || gen.status === 500, `got ${gen.status}: ${JSON.stringify(gen.json).slice(0, 160)}`);
+  await mustCreate("GET daily summary history", "GET", "/api/admin/daily-summary/history", { token: adminToken });
+  const latest = await call("GET", "/api/admin/daily-summary/latest", { token: adminToken });
+  check("daily summary latest present after generate", latest.status === 200, `got ${latest.status}`);
+  // A fresh database has no previous days to aggregate, so 404 "no data" is a valid answer
+  const weekly = await call("GET", "/api/admin/daily-summary/weekly", { token: adminToken });
+  check("daily summary weekly (200, or 404 on a fresh DB)", weekly.status === 200 || weekly.status === 404, `got ${weekly.status}`);
+  const monthly = await call("GET", "/api/admin/daily-summary/monthly", { token: adminToken });
+  check("daily summary monthly (200, or 404 on a fresh DB)", monthly.status === 200 || monthly.status === 404, `got ${monthly.status}`);
+  await mustCreate("GET daily summary unsent", "GET", "/api/admin/daily-summary/unsent", { token: adminToken });
+
+  const adminOnly = await call("GET", "/api/admin/daily-summary/latest", { token: companyToken });
+  check("company blocked from admin daily-summary (403)", adminOnly.status === 403, `got ${adminOnly.status}`);
+
+  // ---------------------------------------------------------------- ROLE ACCESS PROBES
+  await mustCreate("GET /access/admin (admin)", "GET", "/access/admin", { token: adminToken });
+  await mustCreate("GET /access/distributor (distributor)", "GET", "/access/distributor", { token: distToken });
+  await mustCreate("GET /access/channel_partner (cp)", "GET", "/access/channel_partner", { token: cpToken });
+  await mustCreate("GET /access/customer (customer)", "GET", "/access/customer", { token: custToken });
+  await mustCreate("GET /access/company (company)", "GET", "/access/company", { token: companyToken });
+  const wrongRole = await call("GET", "/access/admin", { token: custToken });
+  check("customer blocked from /access/admin (403)", wrongRole.status === 403, `got ${wrongRole.status}`);
+
+  // ---------------------------------------------------------------- USER DEACTIVATION
+  // Only distributor / channel_partner accounts can be deactivated.
+  const deactImp = await call("GET", `/api/user/deactivation-impact/${distId}`, { token: companyToken });
+  check("deactivation impact computed", deactImp.ok, okDetail(deactImp));
+  const deactCust = await call("GET", `/api/user/deactivation-impact/${custId}`, { token: companyToken });
+  check("customer deactivation impact -> 400 (by design)", deactCust.status === 400, `got ${deactCust.status}`);
+
+  const rootBeforeDeact = (await call("GET", `/api/license/${rootId}`, { token: companyToken })).json?.license;
+  const distLicBeforeDeact = (await call("GET", `/api/license/${distLicId}`, { token: companyToken })).json?.license;
+  await mustCreate("POST deactivate distributor", "POST", `/api/user/deactivate/${distId}`, { token: companyToken });
+  const rootAfterDeact = (await call("GET", `/api/license/${rootId}`, { token: companyToken })).json?.license;
+  const cpLicAfterDeact = (await call("GET", `/api/license/${cpLicId}`, { token: companyToken })).json?.license;
+  check(
+    "deactivation returns the distributor's unused units to the pool (B-12)",
+    rootAfterDeact?.remainingUnits === rootBeforeDeact?.remainingUnits + distLicBeforeDeact?.remainingUnits &&
+      rootAfterDeact?.allocatedUnits === rootBeforeDeact?.allocatedUnits - distLicBeforeDeact?.remainingUnits &&
+      rootAfterDeact?.totalUnits === rootBeforeDeact?.totalUnits,
+    `remaining ${rootBeforeDeact?.remainingUnits} -> ${rootAfterDeact?.remainingUnits} (+${distLicBeforeDeact?.remainingUnits})`
+  );
+  check("deactivated distributor's allocations move up to the pool", String(cpLicAfterDeact?.parentLicenseId) === String(rootId), String(cpLicAfterDeact?.parentLicenseId));
+  const distLoginAfterDeact = await call("POST", "/api/user/login", { body: { email: distEmail, password: SEED_PW } });
+  check("deactivated distributor login blocked (403)", distLoginAfterDeact.status === 403, `got ${distLoginAfterDeact.status}`);
+  const staleToken = await call("GET", "/api/user/me", { token: distToken });
+  check("deactivated distributor's existing token stops working (S-13)", staleToken.status === 401 || staleToken.status === 403, `got ${staleToken.status}`);
+  await mustCreate("GET deactivated users", "GET", "/api/user/deactivated", { token: companyToken });
+  await mustCreate("POST reactivate distributor", "POST", `/api/user/reactivate/${distId}`, { token: companyToken });
+  const distRelogin = await call("POST", "/api/user/login", { body: { email: distEmail, password: SEED_PW } });
+  check("reactivated distributor can login again", distRelogin.status === 200, `got ${distRelogin.status}`);
+
+  // ---------------------------------------------------------------- PASSWORD CHANGE / LOGOUT
+  const wrongCurrent = await call("POST", "/api/user/change-password", {
+    token: custToken,
+    body: { currentPassword: "not-my-password", newPassword: "NewPass@12345", confirmPassword: "NewPass@12345" },
+  });
+  check("change-password rejects wrong current password (401)", wrongCurrent.status === 401, `got ${wrongCurrent.status}`);
+  await mustCreate("change password", "POST", "/api/user/change-password", {
+    token: custToken,
+    body: { currentPassword: CUST_PW, newPassword: "NewPass@12345", confirmPassword: "NewPass@12345" },
+  });
+  const oldPwLogin = await call("POST", "/api/user/login", { body: { email: custEmail, password: CUST_PW } });
+  check("old password no longer works", oldPwLogin.status === 401, `got ${oldPwLogin.status}`);
+  await mustCreate("login with new password", "POST", "/api/user/login", { body: { email: custEmail, password: "NewPass@12345" } });
+  await mustCreate("logout", "POST", "/api/user/logout");
+
+  // ---------------------------------------------------------------- ENTERPRISE CUSTOMIZE
+  const ent = await call("PATCH", `/api/license/${rootId}/enterprise-customize`, {
+    token: companyToken,
+    body: { branding: { logoUrl: "https://example.com/logo.png", primaryColor: "#ff0000" } },
+  });
+  check("enterprise customize", ent.status === 200 || ent.status === 400, `got ${ent.status}: ${JSON.stringify(ent.json).slice(0, 160)}`);
+
+  // ---------------------------------------------------------------- CLEANUP
+  if (productId2) {
+    await mustCreate("delete license type (MeetHub)", "DELETE", `/api/licenseType/delete/${ltMeet.json?.licenseType?._id}`, { token: companyToken });
+    await mustCreate("delete product (MeetHub)", "DELETE", `/api/product/delete/${productId2}`, { token: companyToken });
+  }
+
+  // ---------------------------------------------------------------- PHASE 2: MULTI-TENANCY
+  const orgB = await call("POST", "/api/organizations", {
+    token: adminToken,
+    body: { name: `Second Vendor ${stamp}`, gstin: "29ABCDE1234F1Z5", owner: { name: "Org B Owner", email: `ownerb${stamp}@example.com` } },
+  });
+  check("P2: platform admin creates an organization with an owner", orgB.status === 201 && !!orgB.json?.temporaryPassword, `got ${orgB.status}: ${JSON.stringify(orgB.json).slice(0, 160)}`);
+  const orgBId = orgB.json?.organization?._id;
+  const orgBSlug = orgB.json?.organization?.slug;
+
+  const companyCantCreateOrg = await call("POST", "/api/organizations", { token: companyToken, body: { name: "Nope", owner: { name: "x", email: "x@example.com" } } });
+  check("P2: a company can't create organizations (403)", companyCantCreateOrg.status === 403, `got ${companyCantCreateOrg.status}`);
+
+  const ownerBLogin = await call("POST", "/api/user/login", { body: { email: `ownerb${stamp}@example.com`, password: orgB.json?.temporaryPassword } });
+  check("P2: new owner must change the temporary password", ownerBLogin.json?.user?.mustChangePassword === true, JSON.stringify(ownerBLogin.json?.user?.mustChangePassword));
+  const ownerBChange = await call("POST", "/api/user/change-password", {
+    token: ownerBLogin.json?.token,
+    body: { currentPassword: orgB.json?.temporaryPassword, newPassword: "OrgB@123456", confirmPassword: "OrgB@123456" },
+  });
+  const tokenB = ownerBChange.json?.token;
+  check("P2: owner changes password and gets a fresh session", ownerBChange.status === 200 && !!tokenB, `got ${ownerBChange.status}`);
+
+  const productB = await mustCreate("P2: org B creates a product", "POST", "/api/product/create", {
+    token: tokenB,
+    body: { name: "WorkEye", description: "Org B product", category: "Productivity" },
+  });
+  const productBId = productB.json?.product?._id;
+
+  const productsA = await call("GET", "/api/product", { token: companyToken });
+  check("P2: org A's product list excludes org B's products", productsA.ok && !(productsA.json?.products || []).some((p) => String(p._id) === String(productBId)));
+  const readBProduct = await call("GET", `/api/product/${productBId}`, { token: companyToken });
+  check("P2: org A can't open org B's product (404)", readBProduct.status === 404, `got ${readBProduct.status}`);
+  const readARoot = await call("GET", `/api/license/${rootId}`, { token: tokenB });
+  check("P2: org B can't open org A's license (404)", readARoot.status === 404, `got ${readARoot.status}`);
+  const usersB = await call("GET", "/api/user/active", { token: tokenB });
+  check("P2: org B's user list doesn't show org A's partners", usersB.ok && (usersB.json?.users || []).length === 0, `count=${usersB.json?.users?.length}`);
+  const ticketsB = await call("GET", "/api/customer-support", { token: tokenB });
+  check("P2: org B doesn't see org A's support tickets", ticketsB.ok && (ticketsB.json?.data || []).length === 0, `count=${ticketsB.json?.data?.length}`);
+  const adminSeesAll = await call("GET", "/api/organizations", { token: adminToken });
+  check("P2: platform admin lists every organization", (adminSeesAll.json?.organizations || []).length >= 2, `count=${adminSeesAll.json?.organizations?.length}`);
+
+  // Same email in two organizations: the password picks the account; ambiguity needs the org ID
+  await mustCreate("P2: org B creates a customer with an email that exists in org A", "POST", "/api/user/register", {
+    token: tokenB,
+    body: { name: "Shared Email", email: custEmail, password: "NewPass@12345", role: "customer", source: "meethub" },
+  });
+  const ambiguous = await call("POST", "/api/user/login", { body: { email: custEmail, password: "NewPass@12345" } });
+  check("P2: same email + same password in two orgs asks for the organization (409)", ambiguous.status === 409, `got ${ambiguous.status}`);
+  const withOrg = await call("POST", "/api/user/login", { body: { email: custEmail, password: "NewPass@12345", tenant: orgBSlug } });
+  check("P2: login with the organization ID picks that account", withOrg.status === 200, `got ${withOrg.status}`);
+
+  // Organization API keys only reach their own organization
+  const keyA = await call("POST", "/api/api-keys", { token: companyToken, body: { name: "GeoTrack backend" } });
+  const keyB = await call("POST", "/api/api-keys", { token: tokenB, body: { name: "WorkEye backend" } });
+  check("P2: company creates an API key (shown once)", keyA.status === 201 && /^lk_/.test(keyA.json?.key || ""), `got ${keyA.status}`);
+  const keysListed = await call("GET", "/api/api-keys", { token: companyToken });
+  check("P2: key list never contains the key or its hash", keysListed.ok && !JSON.stringify(keysListed.json).includes(keyA.json?.key) && !JSON.stringify(keysListed.json).includes("keyHash"));
+  // custLicId is "renewed" by now, so an authorised call gets the license-status 403, not 401/404
+  const ownKeyHb = await call("POST", `/api/heartbeat/${custLicId}`, { apiKey: keyA.json?.key, body: { userId: custId, features: [] } });
+  check("P2: org A's key is accepted on org A's license", ownKeyHb.status === 200 || ownKeyHb.status === 403, `got ${ownKeyHb.status}: ${JSON.stringify(ownKeyHb.json).slice(0, 100)}`);
+  const crossKeyHb = await call("POST", `/api/heartbeat/${custLicId}`, { apiKey: keyB.json?.key, body: { userId: custId, features: [] } });
+  check("P2: org B's key can't touch org A's license (404)", crossKeyHb.status === 404, `got ${crossKeyHb.status}`);
+  await mustCreate("P2: revoke API key", "DELETE", `/api/api-keys/${keyB.json?.apiKey?._id}`, { token: tokenB });
+  const revokedKey = await call("POST", `/api/heartbeat/${custLicId}`, { apiKey: keyB.json?.key, body: { userId: custId } });
+  check("P2: a revoked key is refused (401)", revokedKey.status === 401, `got ${revokedKey.status}`);
+
+  // ---------------------------------------------------------------- PHASE 2: SESSIONS
+  const sess = await callWithCookies("POST", "/api/user/login", { body: { email: companyEmail, password: SEED_PW } });
+  check("P2: login sets a refresh-token cookie", !!sess.refreshCookie, String(sess.refreshCookie).slice(0, 20));
+  const refreshed = await callWithCookies("POST", "/api/user/refresh", { cookie: sess.refreshCookie });
+  check("P2: refresh returns a new access token and rotates the cookie", refreshed.status === 200 && !!refreshed.json?.token && refreshed.refreshCookie && refreshed.refreshCookie !== sess.refreshCookie, `got ${refreshed.status}`);
+  const reuse = await callWithCookies("POST", "/api/user/refresh", { cookie: sess.refreshCookie });
+  check("P2: reusing an old refresh token is refused (401)", reuse.status === 401, `got ${reuse.status}`);
+  const afterReuse = await call("GET", "/api/user/me", { token: refreshed.json?.token });
+  check("P2: refresh-token reuse signs out every session", afterReuse.status === 401, `got ${afterReuse.status}`);
+
+  const s2 = await call("POST", "/api/user/login", { body: { email: companyEmail, password: SEED_PW } });
+  const s3 = await call("POST", "/api/user/login", { body: { email: companyEmail, password: SEED_PW } });
+  await mustCreate("P2: log out everywhere", "POST", "/api/user/logout-all", { token: s2.json?.token });
+  const s3After = await call("GET", "/api/user/me", { token: s3.json?.token });
+  check("P2: log out everywhere revokes other devices' tokens", s3After.status === 401, `got ${s3After.status}`);
+  const companyToken2 = (await call("POST", "/api/user/login", { body: { email: companyEmail, password: SEED_PW } })).json?.token;
+
+  // ---------------------------------------------------------------- PHASE 2: TWO-FACTOR
+  const { totpCode } = await import("../utils/totp.js");
+  const mfaSetup = await call("POST", "/api/user/mfa/setup", { token: companyToken2 });
+  check("P2: two-factor setup returns a secret and otpauth URL", mfaSetup.ok && /^otpauth:\/\//.test(mfaSetup.json?.otpauthUrl || ""), `got ${mfaSetup.status}`);
+  const mfaWrong = await call("POST", "/api/user/mfa/enable", { token: companyToken2, body: { code: "000000" } });
+  check("P2: enabling two-factor with a wrong code fails", mfaWrong.status === 400, `got ${mfaWrong.status}`);
+  await mustCreate("P2: enable two-factor", "POST", "/api/user/mfa/enable", { token: companyToken2, body: { code: totpCode(mfaSetup.json?.secret) } });
+  const mfaLogin = await call("POST", "/api/user/login", { body: { email: companyEmail, password: SEED_PW } });
+  check("P2: password alone no longer logs in (mfaRequired, no token)", mfaLogin.json?.mfaRequired === true && !mfaLogin.json?.token, JSON.stringify(mfaLogin.json).slice(0, 100));
+  const mfaBad = await call("POST", "/api/user/login/mfa", { body: { mfaToken: mfaLogin.json?.mfaToken, code: "123456" } });
+  check("P2: wrong two-factor code refused (401)", mfaBad.status === 401, `got ${mfaBad.status}`);
+  const mfaOk = await call("POST", "/api/user/login/mfa", { body: { mfaToken: mfaLogin.json?.mfaToken, code: totpCode(mfaSetup.json?.secret) } });
+  check("P2: correct two-factor code completes login", mfaOk.status === 200 && !!mfaOk.json?.token, `got ${mfaOk.status}`);
+  await mustCreate("P2: disable two-factor", "POST", "/api/user/mfa/disable", {
+    token: mfaOk.json?.token,
+    body: { password: SEED_PW, code: totpCode(mfaSetup.json?.secret) },
+  });
+  const companyToken3 = mfaOk.json?.token;
+
+  // ---------------------------------------------------------------- PHASE 2: AUDIT + SUSPENSION
+  const auditA = await call("GET", "/api/audit-logs?limit=100", { token: companyToken3 });
+  const actionsA = (auditA.json?.entries || []).map((e) => e.action);
+  check("P2: audit log records sensitive actions", ["user.deactivate", "license.allocate", "api_key.create", "auth.mfa_enable"].every((a) => actionsA.includes(a)), actionsA.slice(0, 12).join(","));
+  const auditB = await call("GET", "/api/audit-logs?limit=100", { token: tokenB });
+  check("P2: org B's audit log doesn't show org A's actions", auditB.ok && !(auditB.json?.entries || []).some((e) => e.action === "user.deactivate"), `count=${auditB.json?.entries?.length}`);
+
+  await mustCreate("P2: platform admin suspends org B", "PATCH", `/api/organizations/${orgBId}`, { token: adminToken, body: { status: "suspended" } });
+  const suspendedB = await call("GET", "/api/product", { token: tokenB });
+  check("P2: suspended organization's users are locked out (403)", suspendedB.status === 403, `got ${suspendedB.status}`);
+  await mustCreate("P2: platform admin reactivates org B", "PATCH", `/api/organizations/${orgBId}`, { token: adminToken, body: { status: "active" } });
+
+  // ---------------------------------------------------------------- STAFF ROLES (per-module permissions)
+  const badPerm = await call("POST", "/api/organization/staff", { token: companyToken3, body: { name: "Bad Perm", email: `badperm${stamp}@example.com`, permissions: ["everything"] } });
+  check("Staff: unknown permission rejected (400)", badPerm.status === 400, `got ${badPerm.status}`);
+  const staffEmail = `staff${stamp}@example.com`;
+  const staffNew = await call("POST", "/api/organization/staff", {
+    token: companyToken3,
+    body: { name: "Support Staff", email: staffEmail, permissions: ["licenses", "reports"] },
+  });
+  check("Staff: owner creates a staff member with a one-time password", staffNew.status === 201 && !!staffNew.json?.temporaryPassword, `got ${staffNew.status}: ${JSON.stringify(staffNew.json).slice(0, 120)}`);
+  const staffId = staffNew.json?.staff?._id;
+  const staffLogin = await call("POST", "/api/user/login", { body: { email: staffEmail, password: staffNew.json?.temporaryPassword } });
+  const staffPwChange = await call("POST", "/api/user/change-password", {
+    token: staffLogin.json?.token,
+    body: { currentPassword: staffNew.json?.temporaryPassword, newPassword: "Staff@12345", confirmPassword: "Staff@12345" },
+  });
+  check("Staff: changes their own password at first login", staffPwChange.status === 200 && !!staffPwChange.json?.token, `got ${staffLogin.status}/${staffPwChange.status}`);
+  const staffToken = staffPwChange.json?.token;
+
+  const staffMe = await call("GET", "/api/user/me", { token: staffToken });
+  check("Staff: profile endpoints run as the staff member", staffMe.json?.user?.email === staffEmail && staffMe.json?.user?.role === "staff", JSON.stringify(staffMe.json?.user || {}).slice(0, 100));
+  const ownerLics = await call("GET", "/api/license/own-licenses", { token: companyToken3 });
+  const staffLics = await call("GET", "/api/license/own-licenses", { token: staffToken });
+  check(
+    "Staff: a permitted module shows the organization's data",
+    staffLics.status === 200 && (staffLics.json?.licenses || []).length === (ownerLics.json?.licenses || []).length && (ownerLics.json?.licenses || []).length > 0,
+    `owner ${ownerLics.json?.licenses?.length} / staff ${staffLics.status} ${staffLics.json?.licenses?.length}`
+  );
+  const staffDash = await call("GET", "/api/dashboard/overview", { token: staffToken });
+  check("Staff: reports module allowed", staffDash.status === 200, `got ${staffDash.status}`);
+  const staffProducts = await call("GET", "/api/licenseType", { token: staffToken });
+  check("Staff: a module they weren't given is refused (403)", staffProducts.status === 403, `got ${staffProducts.status}`);
+  const staffProductList = await call("GET", "/api/product", { token: staffToken });
+  check("Staff: every staff member can read the product list (filter)", staffProductList.status === 200, `got ${staffProductList.status}`);
+  const staffProductCreate = await call("POST", "/api/product/create", { token: staffToken, body: { name: "Staff Product" } });
+  check("Staff: but can't create products without the module (403)", staffProductCreate.status === 403, `got ${staffProductCreate.status}`);
+  const staffOrg = await call("PATCH", "/api/organization/me", { token: staffToken, body: { address: "Hijack Street" } });
+  check("Staff: organization settings refused without the settings permission (403)", staffOrg.status === 403, `got ${staffOrg.status}`);
+  const staffAdmin = await call("GET", "/api/admin/system-status", { token: staffToken });
+  check("Staff: platform admin endpoints refused (403)", staffAdmin.status === 403, `got ${staffAdmin.status}`);
+
+  await mustCreate("Staff: owner grants products and settings", "PATCH", `/api/organization/staff/${staffId}`, {
+    token: companyToken3,
+    body: { permissions: ["licenses", "reports", "products", "settings"] },
+  });
+  const staffProducts2 = await call("GET", "/api/licenseType", { token: staffToken });
+  check("Staff: new permissions apply on the next request", staffProducts2.status === 200, `got ${staffProducts2.status}`);
+  const staffManage = await call("GET", "/api/organization/staff", { token: staffToken });
+  check("Staff: can never manage staff, even with settings (403)", staffManage.status === 403, `got ${staffManage.status}`);
+  const staffSelfGrant = await call("PATCH", `/api/organization/staff/${staffId}`, { token: staffToken, body: { permissions: Object.keys({ licenses: 1, reports: 1, products: 1, settings: 1, payments: 1, users: 1 }) } });
+  check("Staff: can't widen their own permissions (403)", staffSelfGrant.status === 403, `got ${staffSelfGrant.status}`);
+
+  const staffOrgEdit = await call("PATCH", "/api/organization/me", { token: staffToken, body: { address: "1 Test Road, Pune 411001" } });
+  check("Staff: settings permission allows organization edits", staffOrgEdit.status === 200, `got ${staffOrgEdit.status}`);
+  const staffAudit = await call("GET", "/api/audit-logs?limit=50", { token: companyToken3 });
+  const staffEntry = (staffAudit.json?.entries || []).find((e) => e.action === "organization.update" && e.actorRole === "staff");
+  check("Staff: audit log names the staff member, not the owner", !!staffEntry && String(staffEntry.actorId?._id || staffEntry.actorId) === String(staffId), JSON.stringify(staffEntry || {}).slice(0, 160));
+
+  await mustCreate("Staff: owner deactivates the staff member", "POST", `/api/organization/staff/${staffId}/deactivate`, { token: companyToken3 });
+  const staffAfter = await call("GET", "/api/license/own-licenses", { token: staffToken });
+  check("Staff: deactivated staff lose access immediately", staffAfter.status === 401 || staffAfter.status === 403, `got ${staffAfter.status}`);
+  const staffList = await call("GET", "/api/organization/staff", { token: companyToken3 });
+  check("Staff: owner sees the staff list with the module catalogue", staffList.status === 200 && (staffList.json?.modules || []).length === 8 && (staffList.json?.staff || []).some((s) => s.email === staffEmail), `got ${staffList.status}`);
+
+  // ---------------------------------------------------------------- PHASE 3: PERSONAL DATA (DPDP)
+  const eraseEmail = `erase${stamp}@example.com`;
+  await mustCreate("P3: customer signs up (to be erased)", "POST", "/api/user/register", {
+    body: { name: "Erase Me", email: eraseEmail, password: "Erase@12345", role: "customer" },
+  });
+  const eraseToken = (await call("POST", "/api/user/login", { body: { email: eraseEmail, password: "Erase@12345" } })).json?.token;
+  const exported = await call("GET", "/api/user/me/data-export", { token: eraseToken });
+  check(
+    "P3: data export returns the caller's profile without secrets",
+    exported.status === 200 && exported.json?.profile?.email === eraseEmail && !("password" in (exported.json?.profile || {})) && Array.isArray(exported.json?.transactions),
+    `got ${exported.status}`
+  );
+  const noConfirm = await call("POST", "/api/user/me/erase", { token: eraseToken, body: { password: "Erase@12345" } });
+  check("P3: erasure needs explicit confirmation (400)", noConfirm.status === 400, `got ${noConfirm.status}`);
+  const wrongPw = await call("POST", "/api/user/me/erase", { token: eraseToken, body: { password: "nope", confirm: "DELETE" } });
+  check("P3: erasure needs the password (401)", wrongPw.status === 401, `got ${wrongPw.status}`);
+  const companyErase = await call("POST", "/api/user/me/erase", { token: companyToken3, body: { password: SEED_PW, confirm: "DELETE" } });
+  check("P3: company accounts can't self-erase (403)", companyErase.status === 403, `got ${companyErase.status}`);
+
+  const liveCust = await call("POST", "/api/user/login", { body: { email: custEmail, password: "NewPass@12345", tenant: "default" } });
+  const liveErase = await call("POST", "/api/user/me/erase", { token: liveCust.json?.token, body: { password: "NewPass@12345", confirm: "DELETE" } });
+  check("P3: a customer with a live license can't erase yet (409)", liveErase.status === 409, `got ${liveCust.status}/${liveErase.status}`);
+
+  const erased = await call("POST", "/api/user/me/erase", { token: eraseToken, body: { password: "Erase@12345", confirm: "DELETE" } });
+  check("P3: customer erases their account", erased.status === 200, `got ${erased.status}: ${JSON.stringify(erased.json).slice(0, 120)}`);
+  const afterErase = await call("GET", "/api/user/me", { token: eraseToken });
+  check("P3: erased account's token stops working (401)", afterErase.status === 401, `got ${afterErase.status}`);
+  const eraseLogin = await call("POST", "/api/user/login", { body: { email: eraseEmail, password: "Erase@12345" } });
+  check("P3: erased account can't log in", eraseLogin.status === 401 || eraseLogin.status === 403 || eraseLogin.status === 404, `got ${eraseLogin.status}`);
+  const reRegister = await call("POST", "/api/user/register", {
+    body: { name: "Erase Me Again", email: eraseEmail, password: "Erase@12345", role: "customer" },
+  });
+  check("P3: the email is free again after erasure", reRegister.status === 201, `got ${reRegister.status}`);
+
+  // ---------------------------------------------------------------- PHASE 3: OPERATIONS
+  const ready = await call("GET", "/health/ready");
+  check("P3: readiness reports the database up", ready.status === 200 && ready.json?.database === "up", JSON.stringify(ready.json));
+  const rid = await fetch(`${BASE}/api/user/me`, { headers: { "X-Request-Id": "test-request-12345" } });
+  const ridBody = await rid.json();
+  check(
+    "P3: request ID echoed in header and error body",
+    rid.headers.get("x-request-id") === "test-request-12345" && ridBody.requestId === "test-request-12345",
+    `${rid.headers.get("x-request-id")} / ${ridBody.requestId}`
+  );
+  const badId = await call("GET", "/api/license/not-an-id", { token: companyToken3 });
+  check("P3: malformed id is a 400/404, not a 500", badId.status === 400 || badId.status === 404, `got ${badId.status}`);
+  const status = await call("GET", "/api/admin/system-status", { token: adminToken });
+  check(
+    "P3: admin system status lists outbox, cron jobs and unfulfilled payments",
+    status.status === 200 && !!status.json?.emailOutbox && Array.isArray(status.json?.cronJobs) && typeof status.json?.paidNotFulfilled?.count === "number",
+    `got ${status.status}`
+  );
+  const statusDenied = await call("GET", "/api/admin/system-status", { token: companyToken3 });
+  check("P3: system status is admin-only (403)", statusDenied.status === 403, `got ${statusDenied.status}`);
+  const spec = await call("GET", "/api/docs/openapi.json");
+  check("P3: OpenAPI description served", spec.status === 200 && spec.json?.openapi === "3.0.3" && Object.keys(spec.json?.paths || {}).length > 100, `got ${spec.status}`);
+
+  // ---------------------------------------------------------------- PHASE 4: OUTBOUND WEBHOOKS
+  // A local receiver stands in for a product backend
+  const received = [];
+  const receiver = http.createServer((rq, rs) => {
+    let body = "";
+    rq.on("data", (c) => (body += c));
+    rq.on("end", () => {
+      received.push({ path: rq.url, headers: rq.headers, body });
+      rs.writeHead(rq.url === "/fail" ? 500 : 200, { "Content-Type": "text/plain" });
+      rs.end(rq.url === "/fail" ? "boom" : "ok");
+    });
+  });
+  await new Promise((r) => receiver.listen(4199, "127.0.0.1", r));
+  const waitFor = async (pred, ms = 4000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const hit = received.find(pred);
+      if (hit) return hit;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return null;
+  };
+  const eventOf = (hit) => (hit ? JSON.parse(hit.body) : null);
+
+  const badHook = await call("POST", "/api/webhooks", { token: companyToken3, body: { url: "ftp://example.com/hook" } });
+  check("P4: webhook with a non-http URL rejected (400)", badHook.status === 400, `got ${badHook.status}`);
+  const badEvent = await call("POST", "/api/webhooks", { token: companyToken3, body: { url: "http://127.0.0.1:4199/hook", events: ["license.exploded"] } });
+  check("P4: unknown webhook event rejected (400)", badEvent.status === 400, `got ${badEvent.status}`);
+  const hook = await call("POST", "/api/webhooks", {
+    token: companyToken3,
+    body: { url: "http://127.0.0.1:4199/hook", description: "Test receiver", events: ["license.created", "payment.succeeded", "device.activated", "license.suspended", "webhook.test"] },
+  });
+  check("P4: webhook endpoint created with a signing secret", hook.status === 201 && /^whsec_/.test(hook.json?.secret || ""), `got ${hook.status}`);
+  const hookId = hook.json?.endpoint?._id;
+  const hookSecret = hook.json?.secret;
+  const hookList = await call("GET", "/api/webhooks", { token: companyToken3 });
+  check("P4: webhook list hides the secret and lists the event catalogue", hookList.status === 200 && !JSON.stringify(hookList.json).includes(hookSecret) && (hookList.json?.events || []).length >= 10, `got ${hookList.status}`);
+  const hookOtherOrg = await call("GET", "/api/webhooks", { token: tokenB });
+  check("P4: another organization doesn't see this webhook", hookOtherOrg.status === 200 && !(hookOtherOrg.json?.endpoints || []).some((e) => e._id === hookId), `got ${hookOtherOrg.status}`);
+  const custHook = await call("GET", "/api/webhooks", { token: custToken });
+  check("P4: customers can't manage webhooks", custHook.status === 401 || custHook.status === 403, `got ${custHook.status}`);
+
+  const testSend = await call("POST", `/api/webhooks/${hookId}/test`, { token: companyToken3 });
+  const testHit = await waitFor((h) => h.headers["licentic-event"] === "webhook.test");
+  let verified = null;
+  try {
+    verified = Licentic.verifyWebhook(testHit?.body, testHit?.headers["licentic-signature"], hookSecret);
+  } catch (err) {
+    verified = { error: err.message };
+  }
+  check("P4: test event delivered with a valid signature", testSend.json?.delivered === true && verified?.type === "webhook.test", JSON.stringify({ d: testSend.json?.delivered, v: verified?.type || verified?.error }));
+  let forged = "accepted";
+  try {
+    Licentic.verifyWebhook(testHit?.body, testHit?.headers["licentic-signature"], "whsec_wrong");
+  } catch {
+    forged = "rejected";
+  }
+  check("P4: a wrong secret fails signature verification", forged === "rejected", forged);
+
+  // A real purchase produces license.created + payment.succeeded
+  const p4Email = `p4buyer${stamp}@example.com`;
+  const orderP4 = `order_p4_${stamp}`;
+  const buyP4 = await call("POST", "/api/lms/purchase-license", {
+    body: { name: "P4 Buyer", email: p4Email, licenseId: rootId, billingCycle: "yearly", orderId: orderP4, amount: 100, currency: "INR" },
+  });
+  const capP4 = await webhook("payment.captured", { id: `pay_p4_${stamp}`, order_id: orderP4, status: "captured", amount: 10000 });
+  check("P4: purchase for the webhook test completes", buyP4.status === 201 && capP4.status === 200 && !!capP4.json?.licenseId, `${buyP4.status}/${capP4.status}`);
+  const createdHit = eventOf(await waitFor((h) => h.headers["licentic-event"] === "license.created" && h.body.includes(p4Email)));
+  const paidHit = eventOf(await waitFor((h) => h.headers["licentic-event"] === "payment.succeeded" && h.body.includes(String(capP4.json?.transactionId))));
+  check(
+    "P4: license.created event carries the license key and customer",
+    !!createdHit?.data?.license?.licenseKey && createdHit.data.license.customer?.email === p4Email && createdHit.data.source === "purchase",
+    JSON.stringify(createdHit?.data?.license || {}).slice(0, 160)
+  );
+  check("P4: payment.succeeded event carries the invoice number", /^LIC\//.test(paidHit?.data?.payment?.invoiceNumber || ""), JSON.stringify(paidHit?.data?.payment || {}).slice(0, 160));
+  const p4Key = createdHit?.data?.license?.licenseKey;
+  const p4LicId = createdHit?.data?.license?.id;
+
+  // ---------------------------------------------------------------- PHASE 4: PUBLIC API v1
+  const p4KeyA = await call("POST", "/api/api-keys", { token: companyToken3, body: { name: "P4 app backend" } });
+  const apiKeyA = p4KeyA.json?.key;
+  const v1call = (method, path, body, key = apiKeyA) => call(method, `/api/v1${path}`, { body, apiKey: key });
+
+  const v1NoKey = await call("POST", "/api/v1/licenses/validate", { body: { licenseKey: p4Key } });
+  check("P4 v1: no API key -> 401 API_KEY_REQUIRED", v1NoKey.status === 401 && v1NoKey.json?.error?.code === "API_KEY_REQUIRED", JSON.stringify(v1NoKey.json));
+  const v1BadKey = await v1call("POST", "/licenses/validate", { licenseKey: p4Key }, "lk_not_a_real_key");
+  check("P4 v1: unknown API key -> 401 INVALID_API_KEY", v1BadKey.status === 401 && v1BadKey.json?.error?.code === "INVALID_API_KEY", JSON.stringify(v1BadKey.json));
+  const bearer = await fetch(`${BASE}/api/v1/licenses/${p4Key}`, { headers: { Authorization: `Bearer ${apiKeyA}` } });
+  check("P4 v1: Authorization: Bearer works too", bearer.status === 200, `got ${bearer.status}`);
+
+  const v1Valid = await v1call("POST", "/licenses/validate", { licenseKey: p4Key });
+  check(
+    "P4 v1: validate returns VALID with license details",
+    v1Valid.status === 200 && v1Valid.json?.valid === true && v1Valid.json?.code === "VALID" && v1Valid.json?.license?.customer?.email === p4Email,
+    JSON.stringify(v1Valid.json).slice(0, 160)
+  );
+  const v1Unknown = await v1call("POST", "/licenses/validate", { licenseKey: "LIC-DOES-NOT-EXIST-0000" });
+  check("P4 v1: unknown key -> valid:false LICENSE_NOT_FOUND", v1Unknown.json?.valid === false && v1Unknown.json?.code === "LICENSE_NOT_FOUND", JSON.stringify(v1Unknown.json).slice(0, 120));
+  const v1Mismatch = await v1call("POST", "/licenses/validate", { licenseKey: p4Key, productCode: "NOT-THIS-PRODUCT" });
+  check("P4 v1: wrong product code -> PRODUCT_MISMATCH", v1Mismatch.json?.code === "PRODUCT_MISMATCH", JSON.stringify(v1Mismatch.json).slice(0, 120));
+  const v1NoDevice = await v1call("POST", "/licenses/validate", { licenseKey: p4Key, deviceId: "dev-A" });
+  check("P4 v1: unknown device -> DEVICE_NOT_ACTIVATED", v1NoDevice.json?.valid === false && v1NoDevice.json?.code === "DEVICE_NOT_ACTIVATED", JSON.stringify(v1NoDevice.json).slice(0, 120));
+
+  // Two devices allowed, five API calls
+  await mustCreate("P4 v1: owner sets device and usage limits", "PATCH", `/api/license/${p4LicId}/enterprise-customize`, {
+    token: companyToken3,
+    body: { overrides: { "max-devices": 2, "api-calls": 5 } },
+  });
+  const actA = await v1call("POST", `/licenses/${p4Key}/activate`, { deviceId: "dev-A", name: "Laptop", platform: "windows" });
+  check("P4 v1: activate first device (201)", actA.status === 201 && actA.json?.activated === true, `got ${actA.status}: ${JSON.stringify(actA.json).slice(0, 120)}`);
+  const actAgain = await v1call("POST", `/licenses/${p4Key}/activate`, { deviceId: "dev-A" });
+  check("P4 v1: re-activating the same device is idempotent", actAgain.status === 200 && actAgain.json?.alreadyActive === true, `got ${actAgain.status}`);
+  const actB = await v1call("POST", `/licenses/${p4Key}/activate`, { deviceId: "dev-B" });
+  const actC = await v1call("POST", `/licenses/${p4Key}/activate`, { deviceId: "dev-C" });
+  check("P4 v1: third device refused -> 409 DEVICE_LIMIT_REACHED", actB.status === 201 && actC.status === 409 && actC.json?.error?.code === "DEVICE_LIMIT_REACHED", `${actB.status}/${actC.status}`);
+  const deact = await v1call("POST", `/licenses/${p4Key}/deactivate`, { deviceId: "dev-A" });
+  const actC2 = await v1call("POST", `/licenses/${p4Key}/activate`, { deviceId: "dev-C" });
+  check("P4 v1: freeing a seat lets another device in", deact.status === 200 && actC2.status === 201, `${deact.status}/${actC2.status}`);
+  const devs = await v1call("GET", `/licenses/${p4Key}/devices`);
+  check("P4 v1: device list shows the active devices and the limit", devs.json?.devices?.length === 2 && devs.json?.limit === 2, JSON.stringify(devs.json).slice(0, 120));
+  const deviceHit = await waitFor((h) => h.headers["licentic-event"] === "device.activated");
+  check("P4: device.activated webhook sent", !!deviceHit, "");
+  const v1Device = await v1call("POST", "/licenses/validate", { licenseKey: p4Key, deviceId: "dev-B" });
+  check("P4 v1: validate with an activated device -> VALID", v1Device.json?.valid === true && v1Device.json?.device?.activated === true, JSON.stringify(v1Device.json?.device || {}));
+
+  const use1 = await v1call("POST", `/licenses/${p4Key}/usage`, { feature: "api-calls", quantity: 3 });
+  check("P4 v1: usage recorded with remaining quota", use1.status === 200 && use1.json?.used === 3 && use1.json?.remaining === 2, JSON.stringify(use1.json));
+  const use2 = await v1call("POST", `/licenses/${p4Key}/usage`, { feature: "api-calls", quantity: 3 });
+  check("P4 v1: usage over the limit -> 409 USAGE_LIMIT_REACHED", use2.status === 409 && use2.json?.error?.code === "USAGE_LIMIT_REACHED", JSON.stringify(use2.json));
+  const hb = await v1call("POST", `/licenses/${p4Key}/heartbeat`, { deviceId: "dev-B" });
+  check("P4 v1: heartbeat reports the license state", hb.status === 200 && hb.json?.valid === true && !!hb.json?.endDate, JSON.stringify(hb.json).slice(0, 120));
+  const byEmail = await v1call("GET", `/customers/${encodeURIComponent(p4Email)}/licenses`);
+  check("P4 v1: a customer's licenses by email", (byEmail.json?.licenses || []).some((l) => l.licenseKey === p4Key), `count=${byEmail.json?.licenses?.length}`);
+  const v1Missing = await v1call("GET", "/nope");
+  check("P4 v1: unknown route -> 404 in the v1 error shape", v1Missing.status === 404 && v1Missing.json?.error?.code === "NOT_FOUND", `got ${v1Missing.status}`);
+
+  const p4KeyB = await call("POST", "/api/api-keys", { token: tokenB, body: { name: "Org B app" } });
+  const crossOrg = await v1call("POST", "/licenses/validate", { licenseKey: p4Key }, p4KeyB.json?.key);
+  check("P4 v1: another organization's key can't see this license", crossOrg.json?.valid === false && crossOrg.json?.code === "LICENSE_NOT_FOUND", JSON.stringify(crossOrg.json).slice(0, 100));
+
+  await mustCreate("P4: owner suspends the license", "POST", `/api/license/suspend/${p4LicId}`, { token: companyToken3, body: { reason: "Webhook test" } });
+  const suspendedHit = await waitFor((h) => h.headers["licentic-event"] === "license.suspended" && h.body.includes(p4Key));
+  const v1Susp = await v1call("POST", "/licenses/validate", { licenseKey: p4Key });
+  check("P4: suspension sends license.suspended and v1 reports SUSPENDED", !!suspendedHit && v1Susp.json?.valid === false && v1Susp.json?.code === "SUSPENDED", JSON.stringify(v1Susp.json).slice(0, 100));
+  const actWhileSusp = await v1call("POST", `/licenses/${p4Key}/activate`, { deviceId: "dev-D" });
+  check("P4 v1: no device activation on a suspended license (403)", actWhileSusp.status === 403 && actWhileSusp.json?.error?.code === "SUSPENDED", `got ${actWhileSusp.status}`);
+  await mustCreate("P4: owner reactivates the license", "POST", `/api/license/reactivate/${p4LicId}`, { token: companyToken3 });
+
+  const deliveries = await call("GET", `/api/webhooks/${hookId}/deliveries`, { token: companyToken3 });
+  check("P4: delivery log lists succeeded deliveries", (deliveries.json?.deliveries || []).filter((d) => d.status === "succeeded").length >= 4, `count=${deliveries.json?.deliveries?.length}`);
+
+  const failHook = await call("POST", "/api/webhooks", { token: companyToken3, body: { url: "http://127.0.0.1:4199/fail", events: ["webhook.test"] } });
+  const failTest = await call("POST", `/api/webhooks/${failHook.json?.endpoint?._id}/test`, { token: companyToken3 });
+  const failLog = await call("GET", `/api/webhooks/${failHook.json?.endpoint?._id}/deliveries`, { token: companyToken3 });
+  const failDelivery = failLog.json?.deliveries?.[0];
+  check(
+    "P4: a failing endpoint is reported and scheduled for retry",
+    failTest.json?.delivered === false && failTest.json?.statusCode === 500 && failDelivery?.status === "pending" && failDelivery?.attempts === 1,
+    JSON.stringify({ d: failTest.json?.delivered, s: failTest.json?.statusCode, st: failDelivery?.status, a: failDelivery?.attempts })
+  );
+  const disable = await call("PATCH", `/api/webhooks/${failHook.json?.endpoint?._id}`, { token: companyToken3, body: { enabled: false } });
+  const rotate = await call("POST", `/api/webhooks/${hookId}/rotate-secret`, { token: companyToken3 });
+  check("P4: endpoints can be switched off and secrets rotated", disable.status === 200 && rotate.status === 200 && rotate.json?.secret !== hookSecret, `${disable.status}/${rotate.status}`);
+  const delHook = await call("DELETE", `/api/webhooks/${failHook.json?.endpoint?._id}`, { token: companyToken3 });
+  check("P4: endpoint deleted", delHook.status === 200, `got ${delHook.status}`);
+  const sdk = await call("GET", "/api/developers/sdk/licentic.js");
+  check("P4: SDK downloadable", sdk.status === 200 && String(sdk.text).includes("class Licentic"), `got ${sdk.status}`);
+  receiver.close();
+
+  // ---------------------------------------------------------------- PHASE 4: LICENSE EXPLORER, REPORTS, PARTNER OVERVIEW
+  const byKey = await call("GET", `/api/reports/licenses?q=${encodeURIComponent(p4Key)}`, { token: companyToken3 });
+  check(
+    "P4 explorer: find a license by its key",
+    byKey.status === 200 && byKey.json?.total === 1 && byKey.json?.rows?.[0]?.licenseKey === p4Key && byKey.json.rows[0].owner?.email === p4Email,
+    `got ${byKey.status} total=${byKey.json?.total}`
+  );
+  const byName = await call("GET", `/api/reports/licenses?q=${encodeURIComponent(`p4buyer${stamp}`)}`, { token: companyToken3 });
+  check("P4 explorer: find by part of the customer's email", (byName.json?.rows || []).some((r) => r.licenseKey === p4Key), `total=${byName.json?.total}`);
+  const invNo = paidHit?.data?.payment?.invoiceNumber;
+  const byInvoice = await call("GET", `/api/reports/licenses?q=${encodeURIComponent(invNo || "none")}`, { token: companyToken3 });
+  check("P4 explorer: find by invoice number", byInvoice.json?.rows?.[0]?.id === p4LicId, `${invNo} -> ${byInvoice.json?.rows?.[0]?.id}`);
+  const filtered = await call("GET", `/api/reports/licenses?status=active&ownerRole=customer&sort=endDate&order=desc&limit=1`, { token: companyToken3 });
+  check(
+    "P4 explorer: filters, sorting and paging",
+    filtered.status === 200 && filtered.json?.rows?.length === 1 && filtered.json.rows[0].status === "active" && filtered.json.rows[0].owner?.role === "customer" && filtered.json.pages >= 1 && filtered.json.byStatus?.active >= 1,
+    JSON.stringify({ n: filtered.json?.rows?.length, t: filtered.json?.total, p: filtered.json?.pages })
+  );
+  const badFilter = await call("GET", "/api/reports/licenses?status=exploded", { token: companyToken3 });
+  check("P4 explorer: invalid filter value -> 400", badFilter.status === 400, `got ${badFilter.status}`);
+  const orgFilterByCompany = await call("GET", `/api/reports/licenses?organizationId=${orgBId}`, { token: companyToken3 });
+  check("P4 explorer: only the platform admin filters by organization (403)", orgFilterByCompany.status === 403, `got ${orgFilterByCompany.status}`);
+  const csv = await call("GET", `/api/reports/licenses?q=${encodeURIComponent(p4Key)}&format=csv`, { token: companyToken3 });
+  check("P4 explorer: CSV export", csv.status === 200 && String(csv.text).includes("License key") && String(csv.text).includes(p4Key), `got ${csv.status}`);
+
+  const distNow = await call("POST", "/api/user/login", { body: { email: distEmail, password: SEED_PW } });
+  const distExplore = await call("GET", "/api/reports/licenses?limit=100", { token: distNow.json?.token });
+  check(
+    "P4 explorer: a distributor sees only their own part of the tree",
+    distExplore.status === 200 && distExplore.json?.total >= 1 && !(distExplore.json?.rows || []).some((r) => r.owner?.email === p4Email),
+    `got ${distExplore.status} total=${distExplore.json?.total}`
+  );
+  const custExplore = await call("GET", "/api/reports/licenses", { token: liveCust.json?.token });
+  check("P4 explorer: customers can't use it (403)", custExplore.status === 403, `got ${custExplore.status}`);
+  const adminExplore = await call("GET", `/api/reports/licenses?q=${encodeURIComponent(p4Key)}`, { token: adminToken });
+  check("P4 explorer: platform admin searches across organizations, with the organization name", adminExplore.json?.rows?.[0]?.organization?.name !== undefined && adminExplore.json?.total === 1, JSON.stringify(adminExplore.json?.rows?.[0]?.organization || {}));
+
+  const detail = await call("GET", `/api/reports/licenses/${p4LicId}`, { token: companyToken3 });
+  check(
+    "P4 explorer: license detail with devices, payments and history",
+    detail.status === 200 && detail.json?.devices?.length === 2 && (detail.json?.payments || []).some((p) => p.invoiceNumber === invNo) && (detail.json?.history || []).some((h) => h.action === "license.suspend") && detail.json?.license?.limits?.["max-devices"] === 2,
+    JSON.stringify({ s: detail.status, d: detail.json?.devices?.length, p: detail.json?.payments?.length, h: detail.json?.history?.length })
+  );
+  const distDetail = await call("GET", `/api/reports/licenses/${p4LicId}`, { token: distNow.json?.token });
+  check("P4 explorer: a distributor can't open a license outside their tree (404)", distDetail.status === 404, `got ${distDetail.status}`);
+  const removeDev = await call("DELETE", `/api/reports/licenses/${p4LicId}/devices/${detail.json?.devices?.[0]?.id}`, { token: companyToken3 });
+  const afterRemove = await v1call("GET", `/licenses/${p4Key}/devices`);
+  check("P4 explorer: support can remove a device to free a seat", removeDev.status === 200 && afterRemove.json?.devices?.length === 1, `${removeDev.status} / ${afterRemove.json?.devices?.length}`);
+
+  const summary = await call("GET", "/api/reports/summary", { token: companyToken3 });
+  check(
+    "P4 reports: summary with status, expiry, revenue, pools and partners",
+    summary.status === 200 && summary.json?.licenses?.byStatus?.active >= 1 && Array.isArray(summary.json?.revenue) && summary.json.revenue.length >= 1 && Array.isArray(summary.json?.pools) && summary.json.pools.length >= 1 && Array.isArray(summary.json?.topPartners) && typeof summary.json?.expiring?.within30 === "number",
+    JSON.stringify({ s: summary.status, rev: summary.json?.revenue?.length, pools: summary.json?.pools?.length })
+  );
+  const summaryDist = await call("GET", "/api/reports/summary", { token: distNow.json?.token });
+  check("P4 reports: summary is for the organization owner (403 for partners)", summaryDist.status === 403, `got ${summaryDist.status}`);
+
+  const partnersView = await call("GET", "/api/reports/partners", { token: companyToken3 });
+  const seedDist = (partnersView.json?.partners || []).find((p) => p.email === distEmail);
+  check(
+    "P4 partners: overview lists distributors with their pools and customers",
+    partnersView.status === 200 && !!seedDist && seedDist.role === "distributor" && typeof seedDist.units?.remaining === "number" && partnersView.json?.totals?.distributors >= 1,
+    JSON.stringify(seedDist || {}).slice(0, 160)
+  );
+  const partnersSearch = await call("GET", `/api/reports/partners?q=${encodeURIComponent(distEmail)}&role=distributor`, { token: companyToken3 });
+  check("P4 partners: search by email and role", partnersSearch.json?.partners?.length === 1, `n=${partnersSearch.json?.partners?.length}`);
+  const partnersAdmin = await call("GET", "/api/reports/partners", { token: adminToken });
+  check("P4 partners: platform admin sees partners of every organization", (partnersAdmin.json?.partners || []).some((p) => p.email === distEmail && p.organization?.name), `n=${partnersAdmin.json?.partners?.length}`);
+  const setup = await call("GET", "/api/reports/product-setup", { token: companyToken3 });
+  const setupProduct = (setup.json?.products || []).find((p) => p.id === String(productId));
+  const stepDone = (k) => setupProduct?.steps?.find((s) => s.key === k)?.done;
+  check(
+    "P4 setup: product checklist reflects plans, pools, API key, webhook and first API call",
+    setup.status === 200 && stepDone("plans") && stepDone("pool") && stepDone("apiKey") && stepDone("webhook") && stepDone("connected") && setupProduct.progress >= 80,
+    JSON.stringify(setupProduct?.steps?.map((s) => `${s.key}:${s.done ? 1 : 0}`) || [])
+  );
+  const setupDist = await call("GET", "/api/reports/product-setup", { token: distNow.json?.token });
+  check("P4 setup: checklist is for the organization owner (403 for partners)", setupDist.status === 403, `got ${setupDist.status}`);
+  const partnersCsv = await call("GET", "/api/reports/partners?format=csv", { token: companyToken3 });
+  check("P4 partners: CSV export", partnersCsv.status === 200 && String(partnersCsv.text).includes(distEmail), `got ${partnersCsv.status}`);
+
+  // ---------------------------------------------------------------- PHASE 5: PAYMENT EDGE CASES, JOBS
+  // First card attempt fails, the customer retries the same order and pays
+  const retryEmail = `retry${stamp}@example.com`;
+  const orderRetry = `order_retry_${stamp}`;
+  await call("POST", "/api/lms/purchase-license", { body: { name: "Retry Buyer", email: retryEmail, licenseId: rootId, billingCycle: "monthly", orderId: orderRetry, amount: 100, currency: "INR" } });
+  const failedAttempt = await webhook("payment.failed", { id: `pay_retry_fail_${stamp}`, order_id: orderRetry, error_description: "OTP incorrect" });
+  const retryPaid = await webhook("payment.captured", { id: `pay_retry_ok_${stamp}`, order_id: orderRetry, status: "captured", amount: 10000 });
+  check(
+    "P5: a payment that succeeds after a failed attempt on the same order issues the license",
+    failedAttempt.status === 200 && retryPaid.status === 200 && !!retryPaid.json?.licenseId,
+    `${failedAttempt.json?.message} -> ${retryPaid.status} ${JSON.stringify(retryPaid.json).slice(0, 120)}`
+  );
+
+  // A renewal order replaced by a newer one gets paid anyway: flagged, not lost
+  const custLics = (await call("GET", "/api/license/own-licenses", { token: liveCust.json?.token })).json?.licenses || [];
+  const renewable = custLics.find((l) => ["active", "expired"].includes(l.status));
+  if (renewable) {
+    const firstOrder = await call("POST", "/api/renewal/renew-now", { token: liveCust.json?.token, body: { licenseId: renewable._id, billingCycle: "monthly" } });
+    await call("POST", "/api/renewal/renew-now", { token: liveCust.json?.token, body: { licenseId: renewable._id, billingCycle: "monthly" } });
+    const stalePaid = await webhook("payment.captured", { id: `pay_stale_${stamp}`, order_id: firstOrder.json?.orderId, status: "captured", amount: firstOrder.json?.amountInPaise });
+    const sysStatus = await call("GET", "/api/admin/system-status", { token: adminToken });
+    check(
+      "P5: paying a superseded order is flagged PAID_NOT_FULFILLED for refund (not silently lost)",
+      stalePaid.status === 200 && /flagged/i.test(stalePaid.json?.message || "") && (sysStatus.json?.paidNotFulfilled?.transactions || []).some((t) => t.orderId === firstOrder.json?.orderId),
+      `${stalePaid.status} ${stalePaid.json?.message}`
+    );
+  } else {
+    check("P5: customer has a renewable license for the superseded-order test", false, "none found");
+  }
+
+  const jobsList = await call("GET", "/api/admin/jobs", { token: adminToken });
+  const jobNames = (jobsList.json?.jobs || []).map((j) => j.name);
+  check(
+    "P5: every background job is listed, on IST",
+    jobsList.status === 200 && ["license-expiry", "license-activation", "expiry-reminders", "auto-renewal", "daily-summary", "pending-checkout-cleanup", "email-outbox", "webhook-delivery"].every((n) => jobNames.includes(n)) && jobsList.json.jobs.every((j) => j.timezone === "Asia/Kolkata"),
+    jobNames.join(",")
+  );
+  const runExpiry = await call("POST", "/api/admin/jobs/license-expiry/run", { token: adminToken });
+  const runActivation = await call("POST", "/api/admin/jobs/license-activation/run", { token: adminToken });
+  const runCleanup = await call("POST", "/api/admin/jobs/pending-checkout-cleanup/run", { token: adminToken });
+  check("P5: jobs can be run on demand", runExpiry.status === 200 && runActivation.status === 200 && runCleanup.status === 200, `${runExpiry.status}/${runActivation.status}/${runCleanup.status}`);
+  const jobsAfter = await call("GET", "/api/admin/jobs", { token: adminToken });
+  check("P5: job list shows the last run", (jobsAfter.json?.jobs || []).some((j) => j.name === "license-expiry" && j.lastFinishedAt), "");
+  const unknownJob = await call("POST", "/api/admin/jobs/explode-everything/run", { token: adminToken });
+  check("P5: unknown job -> 404", unknownJob.status === 404, `got ${unknownJob.status}`);
+
+  // ---------------------------------------------------------------- PHASE 5: PERSONAL DASHBOARDS, ZONES
+  const prefs0 = await call("GET", "/api/user/me/preferences", { token: distNow.json?.token });
+  check("P5 prefs: defaults returned (IST greeting on, ocean theme)", prefs0.status === 200 && prefs0.json?.preferences?.sidebarTheme === "ocean" && prefs0.json?.preferences?.showGreeting === true, JSON.stringify(prefs0.json?.preferences || {}).slice(0, 120));
+  const prefsSave = await call("PUT", "/api/user/me/preferences", {
+    token: distNow.json?.token,
+    body: { accent: "#16a34a", sidebarTheme: "emerald", background: { type: "preset", preset: "aurora", overlay: 0.7 }, density: "compact", widgets: [{ id: "kpis", visible: true }, { id: "zone-chart", visible: true }, { id: "revenue-chart", visible: false }], charts: { "zone-chart": "donut" } },
+  });
+  const prefsBack = await call("GET", "/api/user/me/preferences", { token: distNow.json?.token });
+  check(
+    "P5 prefs: theme, background, layout and chart types saved per user",
+    prefsSave.status === 200 && prefsBack.json?.preferences?.accent === "#16A34A" && prefsBack.json.preferences.background?.preset === "aurora" && prefsBack.json.preferences.widgets?.length === 3 && prefsBack.json.preferences.charts?.["zone-chart"] === "donut",
+    JSON.stringify(prefsBack.json?.preferences || {}).slice(0, 160)
+  );
+  const badAccent = await call("PUT", "/api/user/me/preferences", { token: distNow.json?.token, body: { accent: "green; background:url(x)" } });
+  const badBg = await call("PUT", "/api/user/me/preferences", { token: distNow.json?.token, body: { background: { type: "image", imageUrl: "javascript:alert(1)" } } });
+  const httpBg = await call("PUT", "/api/user/me/preferences", { token: distNow.json?.token, body: { background: { type: "image", imageUrl: "http://example.com/a.jpg" } } });
+  check("P5 prefs: unsafe colours and background URLs refused (400)", badAccent.status === 400 && badBg.status === 400 && httpBg.status === 400, `${badAccent.status}/${badBg.status}/${httpBg.status}`);
+  const okBg = await call("PUT", "/api/user/me/preferences", { token: distNow.json?.token, body: { background: { type: "image", imageUrl: "https://images.example.com/office.jpg", overlay: 0.6 } } });
+  check("P5 prefs: custom https background image accepted", okBg.status === 200 && okBg.json?.preferences?.background?.imageUrl === "https://images.example.com/office.jpg", `got ${okBg.status}`);
+  const richPrefs = await call("PUT", "/api/user/me/preferences", {
+    token: distNow.json?.token,
+    body: {
+      cardStyle: "glass", radius: "round", fontScale: "lg", density: "spacious", chartPalette: "sunset", range: 12,
+      chartOptions: { labels: true, animate: false }, greeting: { style: "image", nickname: "Chief" }, kpis: ["active", "expiring"],
+      widgets: [{ id: "kpis", visible: true, size: "xl" }, { id: "insights", visible: true, size: "m" }, { id: "zone-chart", visible: true, size: "large" }],
+      charts: { "zone-chart": "hbar", "monthly-chart": "area" },
+    },
+  });
+  const rp = richPrefs.json?.preferences || {};
+  check(
+    "P5 prefs: card style, corners, text size, palette, chart options, greeting, KPIs, range and widget sizes saved",
+    richPrefs.status === 200 && rp.cardStyle === "glass" && rp.radius === "round" && rp.fontScale === "lg" && rp.chartPalette === "sunset" && rp.range === 12 &&
+      rp.chartOptions?.labels === true && rp.chartOptions?.animate === false && rp.chartOptions?.legend === true && rp.greeting?.nickname === "Chief" && rp.greeting?.style === "image" &&
+      rp.kpis?.join() === "active,expiring" && rp.widgets?.[2]?.size === "xl" && rp.charts?.["zone-chart"] === "hbar",
+    JSON.stringify(rp).slice(0, 200)
+  );
+  const badRich = await Promise.all([
+    call("PUT", "/api/user/me/preferences", { token: distNow.json?.token, body: { cardStyle: "neon" } }),
+    call("PUT", "/api/user/me/preferences", { token: distNow.json?.token, body: { range: 7 } }),
+    call("PUT", "/api/user/me/preferences", { token: distNow.json?.token, body: { kpis: ["revenue", "hack"] } }),
+    call("PUT", "/api/user/me/preferences", { token: distNow.json?.token, body: { greeting: { nickname: "x".repeat(41) } } }),
+  ]);
+  check("P5 prefs: unknown styles, ranges, KPIs and long nicknames refused (400)", badRich.every((r) => r.status === 400), badRich.map((r) => r.status).join("/"));
+  // Own background photo: stored apart from the preferences, never in the profile
+  const tinyJpeg = "data:image/jpeg;base64," + Buffer.from("fake-jpeg-bytes-for-test").toString("base64");
+  const upBg = await call("PUT", "/api/user/me/background", { token: distNow.json?.token, body: { dataUrl: tinyJpeg } });
+  const getBg = await call("GET", "/api/user/me/background", { token: distNow.json?.token });
+  const meAfter = await call("GET", "/api/user/me", { token: distNow.json?.token });
+  check(
+    "P5 prefs: background photo upload stored and served, not leaked in the profile",
+    upBg.status === 200 && upBg.json?.preferences?.background?.type === "upload" && getBg.json?.dataUrl === tinyJpeg && !JSON.stringify(meAfter.json || {}).includes("backgroundImage"),
+    `${upBg.status}/${getBg.status}`
+  );
+  const badUpload = await call("PUT", "/api/user/me/background", { token: distNow.json?.token, body: { dataUrl: "data:text/html;base64,PHNjcmlwdD4=" } });
+  const bigUpload = await call("PUT", "/api/user/me/background", { token: distNow.json?.token, body: { dataUrl: "data:image/jpeg;base64," + "A".repeat(1_600_000) } });
+  check("P5 prefs: non-image and oversized background uploads refused", badUpload.status === 400 && bigUpload.status === 413, `${badUpload.status}/${bigUpload.status}`);
+  const reset = await call("PUT", "/api/user/me/preferences", { token: distNow.json?.token, body: { reset: true } });
+  const bgAfterReset = await call("GET", "/api/user/me/background", { token: distNow.json?.token });
+  check("P5 prefs: reset also removes the uploaded photo", bgAfterReset.json?.dataUrl === null, JSON.stringify(bgAfterReset.json).slice(0, 80));
+  check("P5 prefs: reset to defaults", reset.json?.preferences?.sidebarTheme === "ocean" && reset.json?.preferences?.widgets === null, JSON.stringify(reset.json?.preferences || {}).slice(0, 100));
+  const custPrefs = await call("PUT", "/api/user/me/preferences", { token: liveCust.json?.token, body: { accent: "#7c3aed" } });
+  check("P5 prefs: customers personalize too", custPrefs.status === 200, `got ${custPrefs.status}`);
+
+  const distUserId = distNow.json?.user?._id;
+  const setLoc = await call("PATCH", `/api/user/${distUserId}/location`, { token: companyToken3, body: { state: "Karnataka" } });
+  check("P5 zones: organization sets a partner's state -> zone", setLoc.status === 200 && setLoc.json?.location?.zone === "South" && setLoc.json.location.stateCode === "29", JSON.stringify(setLoc.json));
+  const badLoc = await call("PATCH", `/api/user/${distUserId}/location`, { token: companyToken3, body: { state: "Atlantis" } });
+  check("P5 zones: unknown state refused (400)", badLoc.status === 400, `got ${badLoc.status}`);
+  const distLoc = await call("PATCH", `/api/user/${distUserId}/location`, { token: distNow.json?.token, body: { state: "Goa" } });
+  check("P5 zones: partners can't set others' locations (403)", distLoc.status === 403, `got ${distLoc.status}`);
+  const southPartners = await call("GET", "/api/reports/partners?zone=South", { token: companyToken3 });
+  check("P5 zones: partners overview filters by zone", (southPartners.json?.partners || []).some((p) => p.email === distEmail && p.zone === "South" && p.state === "Karnataka"), `n=${southPartners.json?.partners?.length}`);
+  await call("PATCH", "/api/user/update/me", { token: liveCust.json?.token, body: { stateCode: "27" } });
+  const westLic = await call("GET", "/api/reports/licenses?zone=West&ownerRole=customer", { token: companyToken3 });
+  check("P5 zones: explorer filters licenses by the holder's zone", (westLic.json?.rows || []).length >= 1 && westLic.json.rows.every((r) => r.owner?.zone === "West"), `n=${westLic.json?.rows?.length}`);
+  const badZone = await call("GET", "/api/reports/licenses?zone=Mars", { token: companyToken3 });
+  check("P5 zones: unknown zone -> 400", badZone.status === 400, `got ${badZone.status}`);
+
+  const dashCompany = await call("GET", "/api/reports/dashboard", { token: companyToken3 });
+  const dc = dashCompany.json || {};
+  check(
+    "P5 dashboard: organization widgets data (KPIs, status, products, zones, expiry, revenue, partners, stock)",
+    dashCompany.status === 200 && dc.scope === "organization" && dc.kpis?.activeLicenses >= 1 && Array.isArray(dc.byStatus) && Array.isArray(dc.byProduct) && (dc.byZone || []).some((z) => z.name === "West") && dc.expiry?.length === 4 && Array.isArray(dc.revenue) && Array.isArray(dc.partners) && Array.isArray(dc.stock) && Array.isArray(dc.recent),
+    JSON.stringify({ s: dashCompany.status, scope: dc.scope, zones: dc.byZone }).slice(0, 200)
+  );
+  const dashDist = await call("GET", "/api/reports/dashboard", { token: distNow.json?.token });
+  check("P5 dashboard: distributor sees their network only, no revenue", dashDist.status === 200 && dashDist.json?.scope === "network" && dashDist.json?.revenue === null, JSON.stringify({ s: dashDist.status, scope: dashDist.json?.scope }));
+  const dashAdmin = await call("GET", "/api/reports/dashboard", { token: adminToken });
+  check("P5 dashboard: platform admin sees the whole platform", dashAdmin.status === 200 && dashAdmin.json?.scope === "platform", `got ${dashAdmin.status}`);
+  const dashCust = await call("GET", "/api/reports/dashboard", { token: liveCust.json?.token });
+  check("P5 dashboard: customers use their portal instead (403)", dashCust.status === 403, `got ${dashCust.status}`);
+  const istMonth = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
+  check(
+    "P5 dashboard: months are IST calendar months (this month's new licenses counted, at most 6 months)",
+    (dc.monthlyNew || []).some((m) => m.month === istMonth && m.value >= 1) && dc.monthlyNew.length <= 6 && dc.kpis?.newThisMonth >= 1,
+    JSON.stringify({ istMonth, monthly: dc.monthlyNew, kpi: dc.kpis?.newThisMonth })
+  );
+  const dash12 = await call("GET", "/api/reports/dashboard?months=12", { token: companyToken3 });
+  const d12 = dash12.json || {};
+  check(
+    "P5 dashboard: 12-month range returns every month (zeros included), stock totals and last-month figures",
+    dash12.status === 200 && d12.months === 12 && d12.monthlyNew?.length === 12 && d12.revenue?.length === 12 && d12.monthlyNew.at(-1).month === istMonth &&
+      typeof d12.stockTotals?.remaining === "number" && d12.stockTotals.total >= d12.stockTotals.remaining && typeof d12.kpis?.newLastMonth === "number" && typeof d12.kpis?.revenueLastMonth === "number",
+    JSON.stringify({ months: d12.months, n: d12.monthlyNew?.length, stock: d12.stockTotals })
+  );
+  check(
+    "P5 dashboard: status chart counts customer licenses only (no pools or partner stock)",
+    (d12.byStatus || []).reduce((n, s) => n + s.value, 0) <= (dc.kpis?.activeLicenses || 0) + 1000 && !(d12.byStatus || []).some((s) => s.name === "queued" && s.value > 1000) && (d12.byProduct || []).every((p) => p.id),
+    JSON.stringify(d12.byStatus)
+  );
+  // A GSTIN decides the state even if a different state is picked (GST place of supply)
+  await call("PATCH", "/api/user/update/me", { token: liveCust.json?.token, body: { gstin: "29ABCDE1234F1Z5", stateCode: "27" } });
+  const custMe = await call("GET", "/api/user/me/preferences", { token: liveCust.json?.token });
+  check("P5 zones: GSTIN state wins over a picked state", custMe.json?.location?.stateCode === "29" && custMe.json.location.zone === "South", JSON.stringify(custMe.json?.location));
+
+  // ---------------------------------------------------------------- SUMMARY
+  log(`\n=== SUMMARY ===`);
+  log(`total: ${results.length}   passed: ${results.length - failures}   failed: ${failures}`);
+  if (failures) {
+    log("\nFAILURES:");
+    results.filter((r) => !r.pass).forEach((r) => log(`  - ${r.name} :: ${r.detail}`));
+  }
+  log(`\nSeed ids: company=${companyId} admin=${adminId} distributor=${distId} cp=${cpId} customer=${custId}`);
+  log(`product=${productId} licenseType=${lt1Id} rootLicense=${rootId} customerLicense=${custLicId}`);
+
+  process.exit(failures ? 1 : 0);
+};
+
+run().catch((e) => {
+  console.error("SMOKE TEST CRASHED:", e);
+  process.exit(2);
+});

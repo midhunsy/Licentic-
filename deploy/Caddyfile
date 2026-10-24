@@ -1,0 +1,18 @@
+# Used by docker-compose.caddy.yaml. Domains come from the compose .env.
+# Caddy adds X-Forwarded-For, so the API sees two proxies: set TRUST_PROXY=2 in backend/.env.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DASHBOARD_DOMAIN} {
+	reverse_proxy lms-frontend:80
+}
+
+{$WEBSITE_DOMAIN} {
+	reverse_proxy lms-website:80
+}
+
+# Once DNS has a www record, uncomment to redirect it to the main domain:
+# www.{$WEBSITE_DOMAIN} {
+# 	redir https://{$WEBSITE_DOMAIN}{uri} permanent
+# }
