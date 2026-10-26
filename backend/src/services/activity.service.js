@@ -229,6 +229,8 @@ const flush = async (marker, res, ctx) => {
   });
 };
 
+const FLUSH_WAIT_MS = 3000;
+
 /** Mount early (after the request id): tracks one request and writes its entries before it ends. */
 export const activityTracker = (req, res, next) => {
   const marker = { req, pending: [], described: false, flushed: false };
@@ -237,9 +239,15 @@ export const activityTracker = (req, res, next) => {
     if (marker.flushed) return end.apply(this, args);
     marker.flushed = true;
     const ctx = getContext(); // the request's user and organization, still in scope here
-    flush(marker, res, ctx)
-      .catch((err) => logger.error("Activity flush failed", { error: err.message }))
-      .finally(() => end.apply(this, args));
+    const writing = flush(marker, res, ctx).catch((err) => logger.error("Activity flush failed", { error: err.message }));
+    // The log never holds a response up for long: after FLUSH_WAIT_MS the response goes
+    // out and the entries finish writing in the background
+    let timer;
+    const waited = new Promise((resolve) => { timer = setTimeout(resolve, FLUSH_WAIT_MS); });
+    Promise.race([writing, waited]).finally(() => {
+      clearTimeout(timer);
+      end.apply(this, args);
+    });
     return this;
   };
   storage.run(marker, next);

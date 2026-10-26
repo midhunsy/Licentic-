@@ -159,10 +159,11 @@
 
   function mount(el, fresh) {
     var code = el.getAttribute("data-licentic-pricing");
-    if (!code) return;
+    if (!code || el.__lcpPending) return; // one load at a time per element
+    el.__lcpPending = true;
     addStyles();
-    if (!el.__lcpData) el.appendChild(h("div", { class: "lcp-msg", text: "Loading prices…" }));
-    load(code, fresh).then(function (data) {
+    if (!el.__lcpData) { el.innerHTML = ""; el.appendChild(h("div", { class: "lcp-msg", text: "Loading prices…" })); }
+    load(code, fresh).finally(function () { el.__lcpPending = false; }).then(function (data) {
       var sig = JSON.stringify(data.plans);
       if (el.__lcpSig === sig) return; // nothing changed
       el.__lcpSig = sig;
@@ -190,6 +191,23 @@
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { mountAll(false); });
   else mountAll(false);
+
+  // Single-page apps (React, Vue…) add the pricing element after this script has run, or
+  // swap it when the visitor navigates: draw every new one as soon as it appears
+  if (window.MutationObserver) {
+    new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) {
+        var added = records[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          var n = added[j];
+          if (n.nodeType !== 1) continue;
+          if (n.hasAttribute("data-licentic-pricing") && !n.__lcpData) mount(n, false);
+          var inner = n.querySelectorAll ? n.querySelectorAll("[data-licentic-pricing]") : [];
+          for (var k = 0; k < inner.length; k++) if (!inner[k].__lcpData) mount(inner[k], false);
+        }
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
   setInterval(function () { if (!document.hidden) mountAll(true); }, REFRESH_MS);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) mountAll(true); });
 })();
