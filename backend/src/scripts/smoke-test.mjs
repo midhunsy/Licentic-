@@ -1849,6 +1849,45 @@ const run = async () => {
     check("Activity: an invalid date filter -> 400", badDate.status === 400, `got ${badDate.status}`);
   }
 
+  // ---------------------------------------------------------------- PUBLIC PRICING: product websites follow Licentic
+  {
+    const orgTok = companyToken3;
+    const prod = (await call("GET", `/api/product/${productId}`, { token: orgTok })).json?.product;
+    const code = prod?.productId;
+    const pub = async (c) => {
+      const r = await fetch(`${BASE}/api/public/pricing/${encodeURIComponent(c)}`, { headers: { Origin: "https://some-product-site.example" } });
+      return { status: r.status, cors: r.headers.get("access-control-allow-origin"), json: await r.json().catch(() => null) };
+    };
+    const first = await pub(code);
+    const biz = (first.json?.plans || []).find((p) => p.name === "Business");
+    const q = biz?.cycles?.quarterly;
+    check(
+      "Pricing: any website can read a product's plans by its public code (no key, open CORS)",
+      first.status === 200 && first.cors === "*" && first.json?.product?.code === code && first.json?.gstRate === 18 && (first.json?.plans || []).length >= 1,
+      `${first.status} cors=${first.cors} plans=${first.json?.plans?.length}`
+    );
+    check(
+      "Pricing: prices match checkout (unit price x users x months, cycle discount, 18% GST)",
+      !!biz && biz.users === 30 && biz.cycles.monthly.subtotal === 3999 * 30 && q.subtotal === Math.round(3999 * 30 * 3 * (1 - q.discountPct / 100) * 100) / 100 && Math.abs(q.total - Math.round(q.subtotal * 1.18 * 100) / 100) < 0.02,
+      JSON.stringify(biz?.cycles).slice(0, 200)
+    );
+    check("Pricing: plans carry readable features and the pool a purchase uses", !!biz && biz.features.some((f) => /user/i.test(f.label)) && "available" in biz && "licenseId" in biz, JSON.stringify(biz?.features).slice(0, 160));
+
+    const byId = await pub(productId);
+    check("Pricing: the product id works as well as its code", byId.status === 200 && byId.json?.product?.code === code, `got ${byId.status}`);
+    const unknown = await pub("NOPE_0000");
+    check("Pricing: an unknown product code -> 404", unknown.status === 404, `got ${unknown.status}`);
+
+    const changed = await call("PATCH", `/api/licenseType/update/${biz?.id}`, { token: orgTok, body: { price: { amount: 4499, currency: "INR", billingPeriod: "monthly" } } });
+    const after = await pub(code);
+    const biz2 = (after.json?.plans || []).find((p) => p.name === "Business");
+    check("Pricing: a price change in the dashboard shows on websites straight away", changed.status === 200 && biz2?.unitPrice === 4499 && biz2.cycles.monthly.subtotal === 4499 * 30, `${changed.status} ${biz2?.unitPrice}`);
+
+    const widget = await fetch(`${BASE}/api/public/pricing-widget.js`, { headers: { Origin: "https://some-product-site.example" } });
+    const widgetText = await widget.text();
+    check("Pricing: the drop-in widget script is served to any website", widget.status === 200 && /javascript/.test(widget.headers.get("content-type") || "") && widget.headers.get("access-control-allow-origin") === "*" && widgetText.includes("data-licentic-pricing"), `${widget.status} ${widget.headers.get("content-type")}`);
+  }
+
   // ---------------------------------------------------------------- SUMMARY
   log(`\n=== SUMMARY ===`);
   log(`total: ${results.length}   passed: ${results.length - failures}   failed: ${failures}`);

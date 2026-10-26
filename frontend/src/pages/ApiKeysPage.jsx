@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import API from "@/api/axiosInstance";
+import WebsitePricingEmbed from "@/components/dashboard/WebsitePricingEmbed";
 
 const errorMessage = (err, fallback) => err.response?.data?.message || fallback;
 const when = (d) => (d ? new Date(d).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Never");
@@ -157,6 +158,8 @@ export default function ApiKeysPage() {
           )}
         </CardContent>
       </Card>
+
+      <WebsitePricingEmbed products={products} />
     </div>
   );
 }

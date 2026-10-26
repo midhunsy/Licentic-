@@ -116,7 +116,43 @@ The `license` object in events and API responses:
 }
 ```
 
-## 4. Go-live checklist
+## 4. Show live pricing on your website
+
+Your website's pricing page can follow the plans in Licentic: change a plan, its price,
+discounts or features in the dashboard and every website shows it within a minute. No API key
+is involved (a web page is public); the code only reads public prices by the product's code.
+Copy the ready-made code from **API keys → Pricing on your website**, or write it yourself:
+
+```html
+<div data-licentic-pricing="GEOTRACK_X3QS"
+     data-buy-url="https://yourproduct.com/signup?plan={planId}&cycle={cycle}"></div>
+<script src="https://dashboard.licentic.org/api/public/pricing-widget.js" async></script>
+```
+
+| Attribute | Meaning |
+|---|---|
+| `data-licentic-pricing` | The product code from the Products page (required) |
+| `data-buy-url` | Button link; `{planId}` `{plan}` `{cycle}` `{licenseId}` are filled in. Leave out for no buttons |
+| `data-buy-text` | Button text (default "Get started") |
+| `data-cycle` | Cycle shown first: `monthly`, `quarterly`, `half-yearly`, `yearly` |
+| `data-accent` | Accent colour, e.g. `#0EA5E9` |
+| `data-columns` | Cards per row on wide screens (default up to 4) |
+
+The widget refreshes every 5 minutes while the page is open, keeps the last prices if a refresh
+fails, and uses only safe text insertion. If your site has a Content-Security-Policy, allow
+`https://dashboard.licentic.org` in `script-src` and `connect-src`.
+
+**Your own design**: `GET /api/public/pricing/{productCode}` returns the same data as JSON (open
+CORS, cached 60 s): every plan with `unitPrice`, `users`, `features[]` (readable labels), and per
+billing cycle `subtotal`, `discountPct`, `gst`, `total`, `perMonth`, plus `licenseId`, the pool a
+purchase would use (pass it to `POST /api/lms/purchase-license`). In the browser,
+`LicenticPricing.load("GEOTRACK_X3QS")` returns it too, and the widget's element fires a
+`licentic:pricing` event with it.
+
+Charge what this feed shows: create the Razorpay order with the cycle's `total` (in paise:
+× 100) so the website and checkout always agree.
+
+## 5. Go-live checklist
 
 The Developers page shows it per product: features → plans → a pool with stock → API key →
 (optional) webhook → first API call. The full API description is at `/api/docs/openapi.json`.

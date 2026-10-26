@@ -51,6 +51,7 @@ import { heartbeat } from "./controllers/heartbeat.controller.js";
 import { isOriginAllowed } from "./services/corsStore.js";
 import { activityTracker } from "./services/activity.service.js";
 import activityRoutes from "./routes/activity.routes.js";
+import { publicCors, getPublicPricing, getPricingWidget } from "./controllers/publicPricing.controller.js";
 
 const app = express();
 
@@ -100,6 +101,12 @@ app.use(morgan((tokens, req, res) => {
     timestamp: tokens.date(req, res, "iso"),
   });
 }));
+
+// Public pricing for product websites: any site may read it (no credentials), so it sits
+// before the dashboard's CORS allow-list. See controllers/publicPricing.controller.js
+app.use("/api/public", publicCors);
+app.get("/api/public/pricing/:code", rateLimiter(600, 5), getPublicPricing);
+app.get("/api/public/pricing-widget.js", rateLimiter(600, 5), getPricingWidget);
 
 app.use(
   cors({
