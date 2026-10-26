@@ -17,6 +17,7 @@ export const SCREEN_MODULES = {
   "/api-keys": "settings",
   "/organization": "settings",
   "/audit-log": "settings",
+  "/activity": "settings",
   "/settings": "settings",
   "/license-explorer": "licenses",
   "/reports": "reports",

@@ -35,6 +35,7 @@ import {
   disableMfa,
 } from "../controllers/user.controller.js";
 import { exportMyData, eraseMyAccount } from "../controllers/privacy.controller.js";
+import { deleteUser } from "../controllers/user/lifecycle.controller.js";
 import { getPreferences, updatePreferences, setUserLocation, uploadBackground, getBackground } from "../controllers/preferences.controller.js";
 
 const router = express.Router();
@@ -111,12 +112,15 @@ router.post(
   reactivateUser
 );
 
-// Deactivate user
+// Deactivate user (distributor, channel partner or customer)
 router.post(
   "/deactivate/:userId",
   protect,
   restrictTo("company"),
   deactivateDistributorOrCP
 );
+
+// Delete permanently: only accounts with no licenses, payments or partners under them
+router.delete("/:userId", protect, restrictTo("company"), deleteUser);
 
 export default router;

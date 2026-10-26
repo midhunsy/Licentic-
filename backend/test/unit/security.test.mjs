@@ -72,3 +72,15 @@ test("webhook refunds must match what Razorpay's API returns", async () => {
   assert.ok(!refundMatches(claimed, { ...claimed, payment_id: "pay_2" }));
   assert.ok(!refundMatches(claimed, { ...claimed, amount: 5000 }));
 });
+
+test("activity log names changes from the URL (ids and license keys become placeholders)", async () => {
+  process.env.JWT_SECRET ||= "x".repeat(40);
+  const { patternOf, nameFor } = await import("../../src/services/activity.service.js");
+  assert.equal(patternOf("/api/customer-support/6ad88ca0ee80999c0b231ee8?x=1"), "/api/customer-support/:id");
+  assert.equal(patternOf("/api/v1/licenses/LIC-AB12C-DE34F-GH56I-JK78L/activate"), "/api/v1/licenses/:licenseKey/activate");
+  assert.equal(nameFor("PATCH", "/api/customer-support/:id").action, "support.ticket_update");
+  assert.equal(nameFor("POST", "/api/v1/licenses/:licenseKey/activate").action, "device.activate");
+  assert.equal(nameFor("DELETE", "/api/user/:id").action, "user.delete");
+  assert.equal(nameFor("PATCH", "/api/license/:id/enterprise-customize").action, "license.enterprise_customize");
+  assert.equal(nameFor("GET", "/api/activity", true).action, "report.export");
+});

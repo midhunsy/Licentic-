@@ -98,7 +98,7 @@ export default function AdminConsole() {
           <p className="text-sm text-gray-500">Organizations on the platform and the daily summary.</p>
         </div>
         <Button variant="outline" asChild>
-          <Link to="/audit-log"><ScrollText /> Audit log</Link>
+          <Link to="/activity"><ScrollText /> Activity log</Link>
         </Button>
       </div>
 

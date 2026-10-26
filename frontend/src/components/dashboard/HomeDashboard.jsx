@@ -20,7 +20,7 @@ const STAFF_SHORTCUTS = [
   ["/user-management", "User management"],
   ["/customer-support", "Customer support"],
   ["/organization", "Organization"],
-  ["/audit-log", "Audit log"],
+  ["/activity", "Activity log"],
 ];
 
 // Staff without the reports module land on shortcuts to what they can use

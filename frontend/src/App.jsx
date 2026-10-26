@@ -33,7 +33,7 @@ const CustomerSupport = lazy(() => import("./components/dashboard/CustomerSuppor
 const SecurityPage = lazy(() => import("./pages/SecurityPage"));
 const ApiKeysPage = lazy(() => import("./pages/ApiKeysPage"));
 const OrganizationSettings = lazy(() => import("./pages/OrganizationSettings"));
-const AuditLogPage = lazy(() => import("./pages/AuditLogPage"));
+const ActivityLogPage = lazy(() => import("./pages/ActivityLogPage"));
 const StaffPage = lazy(() => import("./pages/StaffPage"));
 const LicenseExplorer = lazy(() => import("./pages/LicenseExplorer"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
@@ -134,7 +134,9 @@ const App = () => {
               {/* Phase 5: detailed analytics (the home page is the customizable dashboard) */}
               <Route path="organizations" element={guarded(["admin"], <AdminConsole />, "/organizations")} />
               <Route path="analytics" element={guarded(["company"], <CompanyOverview />, "/analytics")} />
-              <Route path="audit-log" element={guarded(["company", "admin"], <AuditLogPage />, "/audit-log")} />
+              {/* Every role has an activity log; the API scopes it (staff need the Settings section) */}
+              <Route path="activity" element={guarded(["admin", "company", "distributor", "channel_partner", "customer"], <ActivityLogPage />, "/activity")} />
+              <Route path="audit-log" element={<Navigate to="/activity" replace />} />
             </Route>
 
             {/* Unknown or old links go to the home page (or the login page when signed out) */}

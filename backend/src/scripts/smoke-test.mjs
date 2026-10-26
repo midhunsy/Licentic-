@@ -1035,7 +1035,8 @@ const run = async () => {
   const deactImp = await call("GET", `/api/user/deactivation-impact/${distId}`, { token: companyToken });
   check("deactivation impact computed", deactImp.ok, okDetail(deactImp));
   const deactCust = await call("GET", `/api/user/deactivation-impact/${custId}`, { token: companyToken });
-  check("customer deactivation impact -> 400 (by design)", deactCust.status === 400, `got ${deactCust.status}`);
+  // Customers can be deactivated too (their licenses are suspended, restored on reactivation)
+  check("customer deactivation impact counts licenses to suspend", deactCust.status === 200 && deactCust.json?.impact?.role === "customer" && typeof deactCust.json?.impact?.licensesToSuspend === "number", `got ${deactCust.status}`);
 
   const rootBeforeDeact = (await call("GET", `/api/license/${rootId}`, { token: companyToken })).json?.license;
   const distLicBeforeDeact = (await call("GET", `/api/license/${distLicId}`, { token: companyToken })).json?.license;
@@ -1731,6 +1732,122 @@ const run = async () => {
   await call("PATCH", "/api/user/update/me", { token: liveCust.json?.token, body: { gstin: "29ABCDE1234F1Z5", stateCode: "27" } });
   const custMe = await call("GET", "/api/user/me/preferences", { token: liveCust.json?.token });
   check("P5 zones: GSTIN state wins over a picked state", custMe.json?.location?.stateCode === "29" && custMe.json.location.zone === "South", JSON.stringify(custMe.json?.location));
+
+  // ---------------------------------------------------------------- USERS: add, remove (deactivate), delete for good
+  {
+  const ownerTok = companyToken3;
+  const newCustEmail = `added${stamp}@example.com`;
+  const added = await call("POST", "/api/auth/register", { token: ownerTok, body: { name: "Added Customer", email: newCustEmail, role: "customer", stateCode: "27" } });
+  check("Users: organization adds a customer without typing a password (temporary one returned once)", added.status === 201 && typeof added.json?.temporaryPassword === "string" && added.json.temporaryPassword.length >= 12 && added.json?.user?.mustChangePassword === true, `got ${added.status}: ${JSON.stringify(added.json).slice(0, 160)}`);
+  const addedLogin = await call("POST", "/api/user/login", { body: { email: newCustEmail, password: added.json?.temporaryPassword, tenant: "default" } });
+  check("Users: the temporary password signs in and must be changed", addedLogin.status === 200 && addedLogin.json?.user?.mustChangePassword === true, `got ${addedLogin.status}`);
+  const anonNoPw = await call("POST", "/api/auth/register", { body: { name: "No Password", email: `nopw${stamp}@example.com` } });
+  check("Users: self sign-up still needs a password (400)", anonNoPw.status === 400, `got ${anonNoPw.status}`);
+
+  const lcDistId = distNow.json?.user?._id;
+  const cpAdded = await call("POST", "/api/auth/register", { token: ownerTok, body: { name: "Added Partner", email: `addedcp${stamp}@example.com`, role: "channel_partner", parentDistributor: lcDistId } });
+  check("Users: a channel partner added by the organization sits under the chosen distributor", cpAdded.status === 201 && String(cpAdded.json?.user?.parentDistributor) === String(lcDistId), `got ${cpAdded.status}: ${JSON.stringify(cpAdded.json).slice(0, 160)}`);
+  const cpBadParent = await call("POST", "/api/auth/register", { token: ownerTok, body: { name: "Orphan Partner", email: `orphancp${stamp}@example.com`, role: "channel_partner", parentDistributor: added.json?.user?._id } });
+  check("Users: a channel partner's parent must be an active distributor (400)", cpBadParent.status === 400, `got ${cpBadParent.status}`);
+
+  const activeList = await call("GET", "/api/user/active", { token: ownerTok });
+  check("Users: user management lists customers too", (activeList.json?.users || []).some((u) => u.email === newCustEmail && u.role === "customer"), `n=${activeList.json?.users?.length}`);
+
+  const addedId = added.json?.user?._id;
+  const freshImpact = await call("GET", `/api/user/deactivation-impact/${addedId}`, { token: ownerTok });
+  check("Users: an account with no history may be deleted permanently", freshImpact.status === 200 && freshImpact.json?.canDelete === true, JSON.stringify(freshImpact.json).slice(0, 160));
+  const delFresh = await call("DELETE", `/api/user/${addedId}`, { token: ownerTok });
+  const goneLogin = await call("POST", "/api/user/login", { body: { email: newCustEmail, password: added.json?.temporaryPassword, tenant: "default" } });
+  check("Users: permanent delete removes the account", delFresh.status === 200 && goneLogin.status === 401, `${delFresh.status} / ${goneLogin.status}`);
+  const delBadId = await call("DELETE", "/api/user/not-an-id", { token: ownerTok });
+  check("Users: delete with a malformed id -> 400", delBadId.status === 400, `got ${delBadId.status}`);
+
+  const custId = liveCust.json?.user?._id;
+  const ownedNow = (await call("GET", "/api/license/own-licenses", { token: liveCust.json?.token })).json?.licenses || [];
+  const liveOne = ownedNow.find((l) => l.status === "active");
+  const custImpact = await call("GET", `/api/user/deactivation-impact/${custId}`, { token: ownerTok });
+  check(
+    "Users: a customer's removal preview counts licenses to suspend and rules out permanent delete",
+    custImpact.status === 200 && custImpact.json?.impact?.licensesToSuspend >= 1 && custImpact.json?.canDelete === false && (custImpact.json?.deleteBlockers || []).some((b) => /license/.test(b)),
+    JSON.stringify(custImpact.json).slice(0, 200)
+  );
+  const delBlocked = await call("DELETE", `/api/user/${custId}`, { token: ownerTok });
+  check("Users: a customer with licenses can't be deleted permanently (409)", delBlocked.status === 409, `got ${delBlocked.status}`);
+
+  const deact = await call("POST", `/api/user/deactivate/${custId}`, { token: ownerTok });
+  const licAfter = (await call("GET", `/api/license/${liveOne?._id}`, { token: ownerTok })).json?.license;
+  const custLoginOff = await call("POST", "/api/user/login", { body: { email: custEmail, password: "NewPass@12345", tenant: "default" } });
+  check(
+    "Users: removing a customer suspends their licenses and blocks sign-in",
+    deact.status === 200 && deact.json?.licensesSuspended >= 1 && licAfter?.status === "suspended" && licAfter?.suspendedWithOwner === true && custLoginOff.status !== 200,
+    `${deact.status} ${JSON.stringify(deact.json).slice(0, 120)} / ${licAfter?.status} / login ${custLoginOff.status}`
+  );
+  const inactiveList = await call("GET", "/api/user/deactivated", { token: ownerTok });
+  check("Users: removed customers appear under deactivated users", (inactiveList.json?.users || []).some((u) => String(u._id) === String(custId)), `n=${inactiveList.json?.users?.length}`);
+
+  const react = await call("POST", `/api/user/reactivate/${custId}`, { token: ownerTok });
+  const licBack = (await call("GET", `/api/license/${liveOne?._id}`, { token: ownerTok })).json?.license;
+  const custLoginOn = await call("POST", "/api/user/login", { body: { email: custEmail, password: "NewPass@12345", tenant: "default" } });
+  check(
+    "Users: reactivating the customer restores the same licenses (end date not shortened) and sign-in",
+    react.status === 200 && react.json?.licensesRestored >= 1 && licBack?.status === "active" && !licBack?.suspendedWithOwner && new Date(licBack.endDate) >= new Date(liveOne?.endDate) && custLoginOn.status === 200,
+    `${react.status} ${JSON.stringify(react.json).slice(0, 120)} / ${licBack?.status} / login ${custLoginOn.status}`
+  );
+
+  }
+
+  // ---------------------------------------------------------------- ACTIVITY LOG: every layer, every change
+  {
+    const orgTok = companyToken3;
+    const distTok = distNow.json?.token;
+    const custTok = (await call("POST", "/api/user/login", { body: { email: custEmail, password: "NewPass@12345", tenant: "default" } })).json?.token;
+    const acts = async (tok, qs = "") => (await call("GET", `/api/activity?limit=100${qs}`, { token: tok })).json || {};
+
+    const orgView = await acts(orgTok);
+    check("Activity: the organization sees its whole organization", orgView.scope === "organization" && orgView.pagination?.total > 0 && (orgView.entries || []).some((e) => e.action === "license.allocate" || e.action === "user.create"), `scope=${orgView.scope} total=${orgView.pagination?.total}`);
+
+    // A change no feature describes is still captured automatically
+    const ticket = await call("POST", "/api/customer-support", { body: { fullName: "Activity Tester", email: `acttest${stamp}@example.com`, inquiryType: "TECHNICAL_SUPPORT", subject: "Activity log check", message: "Please ignore: automated test", source: "OTHER" } });
+    const ticketId = ticket.json?.data?.ticketId;
+    const upd = await call("PATCH", `/api/customer-support/${ticketId}`, { token: orgTok, body: { status: "IN_PROGRESS" } });
+    const ticketActs = await acts(orgTok, "&category=support.");
+    check(
+      "Activity: changes without their own log line are recorded automatically (support ticket created and updated)",
+      ticket.status === 201 && upd.status === 200 && (ticketActs.entries || []).some((e) => e.action === "support.ticket_update" && e.source === "request" && e.outcome === "success" && String(e.entityId) === String(ticketId)) && (ticketActs.entries || []).some((e) => e.action === "support.ticket_create"),
+      `${ticket.status}/${upd.status} ${JSON.stringify((ticketActs.entries || []).map((e) => e.action)).slice(0, 160)}`
+    );
+
+    // Failed attempts are recorded too
+    await call("POST", "/api/user/login", { body: { email: custEmail, password: "Wrong-Password-1", tenant: "default" } });
+    const custView = await acts(custTok);
+    const failed = (custView.entries || []).find((e) => e.action === "auth.login_failed");
+    check("Activity: a wrong password shows up in the account owner's own activity", custView.scope === "account" && failed?.outcome === "failed", JSON.stringify((custView.entries || []).slice(0, 4).map((e) => [e.action, e.outcome])));
+
+    const blockedDelete = await call("DELETE", `/api/user/${liveCust.json?.user?._id}`, { token: orgTok });
+    const failedActs = await acts(orgTok, "&outcome=failed");
+    check("Activity: a refused change is recorded as failed, with the reason", blockedDelete.status === 409 && (failedActs.entries || []).some((e) => e.action === "user.delete" && e.outcome === "failed" && /can't be deleted/.test(e.meta?.error || "")), `${blockedDelete.status} ${JSON.stringify((failedActs.entries || []).map((e) => e.action)).slice(0, 160)}`);
+
+    // Each layer reads only its own part
+    const custIds = new Set((custView.entries || []).map((e) => e.action));
+    check("Activity: a customer never sees organization-only events (products, staff, API keys)", !["product.create", "staff.create", "api_key.create", "plan.create"].some((a) => custIds.has(a)) && custIds.has("auth.login"), JSON.stringify([...custIds]).slice(0, 200));
+    const othersIp = (custView.entries || []).filter((e) => e.actor && String(e.actor.id) !== String(liveCust.json?.user?._id));
+    check("Activity: a customer doesn't see other people's IP addresses or internal details", othersIp.every((e) => e.ip === undefined && e.before === undefined && e.meta === undefined), `n=${othersIp.length}`);
+
+    const distView = await acts(distTok);
+    const distActions = new Set((distView.entries || []).map((e) => e.action));
+    check("Activity: a distributor sees their own network, not organization-only events", distView.scope === "network" && distView.pagination?.total > 0 && !["product.create", "staff.create", "api_key.create"].some((a) => distActions.has(a)), `total=${distView.pagination?.total} ${JSON.stringify([...distActions]).slice(0, 160)}`);
+
+    const adminView = await acts(adminToken);
+    check("Activity: the platform admin sees every organization", adminView.scope === "platform" && adminView.pagination?.total >= orgView.pagination?.total, `${adminView.pagination?.total} >= ${orgView.pagination?.total}`);
+
+    const csv = await fetch(`${BASE}/api/activity?format=csv&category=support.`, { headers: { Authorization: `Bearer ${orgTok}` } });
+    const csvText = await csv.text();
+    const afterExport = await acts(orgTok, "&category=report.");
+    check("Activity: exports as CSV, and the export itself is logged", csv.status === 200 && /text\/csv/.test(csv.headers.get("content-type") || "") && csvText.startsWith("Date (IST),Action") && (afterExport.entries || []).some((e) => e.action === "report.export"), `${csv.status} ${csvText.slice(0, 40)}`);
+
+    const badDate = await call("GET", "/api/activity?from=not-a-date", { token: orgTok });
+    check("Activity: an invalid date filter -> 400", badDate.status === 400, `got ${badDate.status}`);
+  }
 
   // ---------------------------------------------------------------- SUMMARY
   log(`\n=== SUMMARY ===`);

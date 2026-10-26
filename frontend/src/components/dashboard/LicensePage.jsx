@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import API from "@/api/axiosInstance";
 import {
   CheckCircle, Clock, Database, Cpu, Users, Package, RefreshCw,
@@ -421,6 +422,7 @@ export default function LicenseCards() {
 
   const [filter, setFilter] = useState({ product: null, type: null });
   const [statusFilter, setStatusFilter] = useState("all");
+  const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
 
   const [suspendDialog, setSuspendDialog] = useState({ open: false, license: null, reason: "" });
@@ -1123,11 +1125,17 @@ const handleDismissWarning = async (licenseId) => {
       {/* Stat Cards */}
       <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
         {STAT_CARDS.map(({ key, label, Icon, accent, bg }, idx) => {
-          const isClickable = ["total", "active", "suspended"].includes(key);
+          // Status cards filter this list; Customers and Products open their own pages
+          const isClickable = true;
+          const open = () => {
+            if (["total", "active", "suspended"].includes(key)) return setStatusFilter(key === "total" ? "all" : key);
+            if (key === "customers") return navigate(userRole === "company" ? "/user-management?role=customer" : "/hierarchy-view");
+            if (key === "products") return navigate(userRole === "company" ? "/products" : "/license-explorer");
+          };
           const isSelected = (key === "total" && statusFilter === "all") || (key === "active" && statusFilter === "active") || (key === "suspended" && statusFilter === "suspended");
           return (
             <Card3D key={key} delay={idx * 80}
-              onClick={isClickable ? () => setStatusFilter(key === "total" ? "all" : key) : undefined}
+              onClick={isClickable ? open : undefined}
               className={`p-5 overflow-hidden ${isSelected ? "ring-2" : ""}`}
               style={isSelected ? { borderColor: accent, boxShadow: `0 0 0 2px ${accent}, ${T.shadow}` } : {}}>
               <div className="absolute top-0 left-0 w-full h-1 rounded-t-2xl" style={{ background: accent }} />
@@ -1434,6 +1442,16 @@ const handleDismissWarning = async (licenseId) => {
                           )}
                         </div>
                       </div>
+
+                      {alloc.licenseKey && (
+                        <button
+                          onClick={() => navigate(`/license-explorer?q=${encodeURIComponent(alloc.licenseKey)}`)}
+                          className="w-full mb-2 text-xs font-semibold underline-offset-2 hover:underline text-left"
+                          style={{ color: T.blue }}
+                        >
+                          View details, devices and payments →
+                        </button>
+                      )}
 
                       {alloc.ownerUserId?.role === "customer" && (
                         <>

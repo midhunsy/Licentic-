@@ -49,6 +49,8 @@ import { razorpayWebhookHandler } from "./controllers/payment.controller.js";
 // Config
 import { heartbeat } from "./controllers/heartbeat.controller.js";
 import { isOriginAllowed } from "./services/corsStore.js";
+import { activityTracker } from "./services/activity.service.js";
+import activityRoutes from "./routes/activity.routes.js";
 
 const app = express();
 
@@ -59,6 +61,8 @@ app.disable("x-powered-by");
 
 // Every request gets an ID first, so all its log lines and any error can be traced
 app.use(requestId);
+// Then activity tracking: every change ends up in the audit log (see services/activity.service.js)
+app.use(activityTracker);
 
 // ==========================================
 // 1️⃣ RAW WEBHOOK - MUST BE BEFORE JSON PARSER
@@ -155,6 +159,7 @@ app.use("/api/cors-config", corsRoute);
 app.use("/api/v1", v1Routes); // public integration API (organization API keys)
 app.use("/api/webhooks", webhookRoutes);
 app.use("/api/reports", reportsRoutes);
+app.use("/api/activity", activityRoutes); // activity log for every role, scoped to their part
 app.use("/api", organizationRoutes); // /organization/me, /organizations, /api-keys, /audit-logs
 
 // ==========================================

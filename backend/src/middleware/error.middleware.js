@@ -43,6 +43,8 @@ export const errorHandler = (err, req, res, next) => {
 
   // Internal details (driver errors, stack-derived text) never reach clients in production
   const expose = statusCode < 500 || err.isOperational || !isProduction();
+  // The activity log records why a change failed (client-safe text only)
+  res.locals.errorMessage = expose ? String(message).slice(0, 300) : "Server error";
   res.status(statusCode).json({
     success: false,
     message: expose ? message : "Something went wrong. Please try again or contact support.",

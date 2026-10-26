@@ -11,9 +11,14 @@ export const createUserSchema = joi.object({
     "string.email": "Email must be a valid email",
     "any.required": "Email is required",
   }),
-  password: joi.string().min(8).max(128).required().messages({
+  // Required for self sign-up (enforced in the controller). Left out by a signed-in caller adding
+  // someone: a temporary password is generated, emailed, and must be changed at first login.
+  password: joi.string().min(8).max(128).optional().messages({
     "string.min": "Password should have a minimum length of 8",
-    "any.required": "Password is required",
+  }),
+  // 2-digit GST state code (zones and reports)
+  stateCode: joi.string().pattern(/^\d{2}$/).optional().allow("", null).messages({
+    "string.pattern.base": "stateCode must be the 2-digit GST state code",
   }),
   // company/admin accounts are never created through the API (see scripts/create-user.mjs);
   // which of these roles a caller may create is enforced in the controller.

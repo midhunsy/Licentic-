@@ -192,6 +192,12 @@ const LicenseSchema = new Schema(
       type: Number,
       default: 0,
     },
+    // Suspended because the owning customer was deactivated; reactivating the customer
+    // restores exactly these (licenses suspended for other reasons stay suspended)
+    suspendedWithOwner: {
+      type: Boolean,
+      default: false,
+    },
 
     // TRANSFER METADATA (for license pool transfers)
     transferredAt: {

@@ -57,7 +57,7 @@ const navLinks = [
   { to: "/api-keys",            label: "API Keys",            icon: KeyRound,   roles: ["company"] },
   { to: "/organization",        label: "Organization",        icon: Building2,  roles: ["company"] },
   { to: "/staff",               label: "Staff",               icon: UsersRound, roles: ["company"] },
-  { to: "/audit-log",           label: "Audit Log",           icon: ScrollText, roles: ["admin","company"] },
+  { to: "/activity",            label: "Activity Log",        icon: ScrollText, roles: ["admin","company","distributor","channel_partner","customer"] },
   { to: "/users",               label: "Account Settings",    icon: Settings,   roles: ["company","distributor","channel_partner","staff"] },
   { to: "/security",            label: "Security",            icon: ShieldCheck,roles: ["admin","company","distributor","channel_partner","customer","staff"] },
   { to: "/settings",            label: "System Settings",     icon: Settings,   roles: ["company"] },

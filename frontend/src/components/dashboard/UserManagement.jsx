@@ -1,5 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { Users, UserX, UserCheck, AlertCircle, Trash2, RotateCcw, Ban, Search, ChevronDown, ChevronUp } from "lucide-react";
+import { Users, UserX, UserCheck, AlertCircle, Trash2, RotateCcw, Search, ChevronDown, ChevronUp, UserPlus, X, KeyRound, Share2, MapPin, Building2, Mail, CalendarDays } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import AddUserDialog from "./AddUserDialog";
+import { stateName, zoneOf } from "@/lib/zones";
+import { describeAction, actorName, timeAgo } from "@/lib/activity";
 import API from "@/api/axiosInstance";
 import { toast } from "react-toastify";
 import { useLicenseRefresh } from "@/context/LicenseContext";
@@ -68,11 +72,21 @@ const Pill = ({ children, bg, color, borderColor, icon: Icon }) => (
 );
 
 // Stat card themes
+// Each stat card filters the list by its role
 const STAT_THEMES = [
-  { bg: "linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%)", icon: Users,      label: "Total Users" },
-  { bg: "linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%)", icon: Users,      label: "Distributors" },
-  { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: UserCheck,  label: "Channel Partners" },
+  { bg: "linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%)", icon: Users,      label: "Total Users",      role: "all" },
+  { bg: "linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%)", icon: Users,      label: "Distributors",     role: "distributor" },
+  { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: UserCheck,  label: "Channel Partners", role: "channel_partner" },
+  { bg: "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)", icon: Users,      label: "Customers",        role: "customer" },
 ];
+
+const ROLE_STYLE = {
+  distributor:     { bg: "#DBEAFE", color: "#1E40AF", border: "#93C5FD", label: "DISTRIBUTOR" },
+  channel_partner: { bg: "#E9D5FF", color: "#7C3AED", border: "#C4B5FD", label: "CHANNEL PARTNER" },
+  customer:        { bg: "#FEF3C7", color: "#92400E", border: "#FDE68A", label: "CUSTOMER" },
+};
+const roleNoun = (role, plural = false) =>
+  ({ distributor: "distributor", channel_partner: "channel partner", customer: "customer" }[role] || "user") + (plural ? "s" : "");
 
 const UserManagement = () => {
   const [activeUsers, setActiveUsers] = useState([]);
@@ -80,7 +94,11 @@ const UserManagement = () => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("active");
   const [error, setError] = useState(null);
-  const [roleFilter, setRoleFilter] = useState("all");
+  // ?role=customer (e.g. from the Licenses page) opens the list already filtered
+  const [searchParams] = useSearchParams();
+  const [roleFilter, setRoleFilter] = useState(() =>
+    ["distributor", "channel_partner", "customer"].includes(searchParams.get("role")) ? searchParams.get("role") : "all"
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [sortField, setSortField] = useState("name");
   const [sortDirection, setSortDirection] = useState("asc");
@@ -99,6 +117,27 @@ const UserManagement = () => {
     user: null,
     loading: false,
   });
+
+  const navigate = useNavigate();
+  const [addOpen, setAddOpen] = useState(false);
+  const [detailUser, setDetailUser] = useState(null);
+  // Permanent delete: only allowed when the user has no licenses, payments or partners
+  const [deleteDialog, setDeleteDialog] = useState({ open: false, user: null, loading: false, canDelete: false, blockers: [] });
+  // The opened user's latest activity (by them or about them)
+  // `forId` says whose list is loaded; another user's list counts as still loading
+  const [recentData, setRecentData] = useState({ forId: null, entries: [] });
+  useEffect(() => {
+    if (!detailUser?._id) return;
+    let cancelled = false;
+    const id = detailUser._id;
+    API.get(`/api/activity?userId=${id}&limit=8`)
+      .then(({ data }) => !cancelled && setRecentData({ forId: id, entries: data.entries || [] }))
+      .catch(() => !cancelled && setRecentData({ forId: id, entries: [] }));
+    return () => {
+      cancelled = true;
+    };
+  }, [detailUser?._id]);
+  const recent = { loading: recentData.forId !== detailUser?._id, entries: recentData.forId === detailUser?._id ? recentData.entries : [] };
 
   // Fetch active users
   const fetchActiveUsers = async () => {
@@ -265,8 +304,11 @@ const UserManagement = () => {
       const response = await API.post(`/api/user/deactivate/${deactivateDialog.user._id}`);
       
       toast.success(
-        `${deactivateDialog.user.name} deactivated successfully. ${response.data.customersReassigned || 0} customers reassigned.`
+        deactivateDialog.user.role === "customer"
+          ? `${deactivateDialog.user.name} deactivated. ${response.data.message || ""}`
+          : `${deactivateDialog.user.name} deactivated successfully. ${response.data.customersReassigned || 0} customers reassigned.`
       );
+      setDetailUser(null);
 
       await Promise.all([fetchActiveUsers(), fetchDeactivatedUsers()]);
 
@@ -291,9 +333,10 @@ const UserManagement = () => {
     setReactivateDialog({ ...reactivateDialog, loading: true });
 
     try {
-      await API.post(`/api/user/reactivate/${reactivateDialog.user._id}`);
-      
-      toast.success(`${reactivateDialog.user.name} reactivated successfully`);
+      const { data } = await API.post(`/api/user/reactivate/${reactivateDialog.user._id}`);
+
+      toast.success(`${reactivateDialog.user.name} reactivated. ${reactivateDialog.user.role === "customer" ? data.message || "" : ""}`);
+      setDetailUser(null);
 
       await Promise.all([fetchActiveUsers(), fetchDeactivatedUsers()]);
 
@@ -306,6 +349,37 @@ const UserManagement = () => {
       setReactivateDialog({ ...reactivateDialog, loading: false });
     }
   };
+
+  // Permanent delete: first ask the server whether anything still depends on this user
+  const handleDeleteClick = async (user) => {
+    setDeleteDialog({ open: true, user, loading: true, canDelete: false, blockers: [] });
+    try {
+      const { data } = await API.get(`/api/user/deactivation-impact/${user._id}`);
+      setDeleteDialog({ open: true, user, loading: false, canDelete: !!data.canDelete, blockers: data.deleteBlockers || [] });
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Could not check this user");
+      setDeleteDialog({ open: false, user: null, loading: false, canDelete: false, blockers: [] });
+    }
+  };
+
+  const confirmDelete = async () => {
+    const user = deleteDialog.user;
+    if (!user) return;
+    setDeleteDialog((d) => ({ ...d, loading: true }));
+    try {
+      const { data } = await API.delete(`/api/user/${user._id}`);
+      toast.success(data.message || `${user.name} deleted`);
+      setDeleteDialog({ open: false, user: null, loading: false, canDelete: false, blockers: [] });
+      setDetailUser(null);
+      await Promise.all([fetchActiveUsers(), fetchDeactivatedUsers()]);
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Could not delete this user");
+      setDeleteDialog((d) => ({ ...d, loading: false }));
+    }
+  };
+
+  const distributorsList = activeUsers.filter((u) => u.role === "distributor");
+  const nameOf = (id) => [...activeUsers, ...deactivatedUsers].find((u) => String(u._id) === String(id))?.name;
 
   const handleSort = (field) => {
     if (sortField === field) {
@@ -329,8 +403,9 @@ const UserManagement = () => {
     total: activeUsers.length + deactivatedUsers.length,
     distributors: activeUsers.filter(u => u.role === "distributor").length,
     channelPartners: activeUsers.filter(u => u.role === "channel_partner").length,
+    customers: activeUsers.filter(u => u.role === "customer").length,
   };
-  const statValues = [stats.total, stats.distributors, stats.channelPartners];
+  const statValues = [stats.total, stats.distributors, stats.channelPartners, stats.customers];
 
   // Loading skeleton
   if (loading) {
@@ -383,10 +458,17 @@ const UserManagement = () => {
             </h1>
             <p className="mt-1 text-sm" style={{ color: T.cyanSoft }}>
               {selectedProduct
-                ? `Manage ${selectedProduct.name} distributors and channel partners`
-                : 'Manage distributors and channel partners'}
+                ? `Add, find and remove ${selectedProduct.name} distributors, channel partners and customers`
+                : "Add, find and remove distributors, channel partners and customers. Click a user to see details."}
             </p>
           </div>
+          <button
+            onClick={() => setAddOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all hover:scale-105"
+            style={{ background: T.white, color: T.navy, boxShadow: "0 4px 14px rgba(0,0,0,0.18)" }}
+          >
+            <UserPlus className="w-4 h-4" /> Add user
+          </button>
         </div>
       </div>
 
@@ -411,18 +493,14 @@ const UserManagement = () => {
       )}
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {STAT_THEMES.map((s, i) => {
           const Icon = s.icon;
           return (
-            <Card3D 
-              key={i} 
+            <Card3D
+              key={s.role}
               delay={i * 80}
-              onClick={() => {
-                if (i === 0) setRoleFilter("all");
-                else if (i === 1) setRoleFilter("distributor");
-                else if (i === 2) setRoleFilter("channel_partner");
-              }}
+              onClick={() => setRoleFilter(s.role)}
               className="cursor-pointer"
             >
               <div style={{ height: 4, borderRadius: "12px 12px 0 0", background: s.bg }} />
@@ -442,11 +520,15 @@ const UserManagement = () => {
                 <p className="text-3xl font-bold" style={{ color: T.textDark }}>
                   {statValues[i]}
                 </p>
-                {roleFilter === (i === 0 ? "all" : i === 1 ? "distributor" : "channel_partner") && (
+                {roleFilter === s.role ? (
                   <div className="mt-2">
                     <Pill bg={T.blue} color={T.white} borderColor={T.blueDark}>
                       Active Filter
                     </Pill>
+                  </div>
+                ) : (
+                  <div className="mt-2 text-xs font-medium" style={{ color: T.textLight }}>
+                    Click to show {s.role === "all" ? "everyone" : `only ${s.label.toLowerCase()}`}
                   </div>
                 )}
               </div>
@@ -573,9 +655,7 @@ const UserManagement = () => {
               )}
             </div>
             <h3 className="font-semibold text-base" style={{ color: T.textDark }}>
-              {roleFilter === "all" && `No ${activeTab} users found`}
-              {roleFilter === "distributor" && `No ${activeTab} distributors found`}
-              {roleFilter === "channel_partner" && `No ${activeTab} channel partners found`}
+              {`No ${activeTab} ${roleFilter === "all" ? "users" : roleNoun(roleFilter, true)} found`}
             </h3>
             <p className="text-sm mt-1" style={{ color: T.textMid }}>
               {searchQuery.trim() 
@@ -658,8 +738,12 @@ const UserManagement = () => {
                 {currentItems.map((user) => (
                   <tr
                     key={user._id}
-                    className="transition-colors duration-200"
+                    className="transition-colors duration-200 cursor-pointer"
                     style={{ borderBottom: `1px solid ${T.border}` }}
+                    onClick={() => setDetailUser(user)}
+                    onKeyDown={(e) => { if (e.key === "Enter") setDetailUser(user); }}
+                    tabIndex={0}
+                    title="Open details"
                     onMouseEnter={(e) => { e.currentTarget.style.background = T.skyBg; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
                   >
@@ -687,17 +771,11 @@ const UserManagement = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <Pill
-                        bg={activeTab === "active"
-                          ? (user.role === "distributor" ? "#DBEAFE" : "#E9D5FF")
-                          : T.skyBg}
-                        color={activeTab === "active"
-                          ? (user.role === "distributor" ? "#1E40AF" : "#7C3AED")
-                          : T.textMid}
-                        borderColor={activeTab === "active"
-                          ? (user.role === "distributor" ? "#93C5FD" : "#C4B5FD")
-                          : T.border}
+                        bg={activeTab === "active" ? ROLE_STYLE[user.role]?.bg || T.skyBg : T.skyBg}
+                        color={activeTab === "active" ? ROLE_STYLE[user.role]?.color || T.textMid : T.textMid}
+                        borderColor={activeTab === "active" ? ROLE_STYLE[user.role]?.border || T.border : T.border}
                       >
-                        {user.role.replace("_", " ").toUpperCase()}
+                        {ROLE_STYLE[user.role]?.label || user.role.replace("_", " ").toUpperCase()}
                       </Pill>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm" style={{ color: T.textMid }}>
@@ -714,11 +792,12 @@ const UserManagement = () => {
                         </Pill>
                       </td>
                     )}
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center justify-center">
+                    <td className="px-6 py-4 whitespace-nowrap" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-center gap-2">
                         {activeTab === "active" ? (
                           <button
                             onClick={() => handleDeactivateClick(user)}
+                            title="Block sign-in; can be undone"
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-300"
                             style={{
                               background: "#EF4444",
@@ -734,7 +813,7 @@ const UserManagement = () => {
                               e.currentTarget.style.transform = "translateY(0)";
                             }}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <UserX className="w-3.5 h-3.5" />
                             Deactivate
                           </button>
                         ) : (
@@ -759,6 +838,18 @@ const UserManagement = () => {
                             Reactivate
                           </button>
                         )}
+                        <button
+                          onClick={() => handleDeleteClick(user)}
+                          title="Delete permanently (only users with no licenses or payments)"
+                          aria-label={`Delete ${user.name} permanently`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors"
+                          style={{ background: T.white, color: "#B91C1C", border: "1px solid #FECACA" }}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = "#FEF2F2"; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = T.white; }}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -827,6 +918,22 @@ const UserManagement = () => {
                     <AlertCircle className="h-4 w-4 mr-2" />
                     Deactivation Impact
                   </h4>
+                  {deactivateDialog.impact.role === "customer" ? (
+                  <div className="space-y-2 text-sm" style={{ color: "#A16207" }}>
+                    <div className="flex items-start">
+                      <span className="w-1.5 h-1.5 rounded-full mr-2 mt-1.5 flex-shrink-0" style={{ background: "#F59E0B" }}></span>
+                      <span>They can't sign in any more (all their sessions end now).</span>
+                    </div>
+                    <div className="flex items-start">
+                      <span className="w-1.5 h-1.5 rounded-full mr-2 mt-1.5 flex-shrink-0" style={{ background: "#F59E0B" }}></span>
+                      <span><span className="font-semibold">{deactivateDialog.impact.licensesToSuspend}</span> license{deactivateDialog.impact.licensesToSuspend === 1 ? "" : "s"} will be suspended and stop working in the product.</span>
+                    </div>
+                    <div className="flex items-start">
+                      <span className="w-1.5 h-1.5 rounded-full mr-2 mt-1.5 flex-shrink-0" style={{ background: "#10B981" }}></span>
+                      <span>Reversible: reactivating the customer restores those licenses, with their end dates extended by the days they were off.</span>
+                    </div>
+                  </div>
+                  ) : (
                   <div className="space-y-2 text-sm">
                     <div className="flex items-start" style={{ color: "#A16207" }}>
                       <span className="w-1.5 h-1.5 rounded-full mr-2 mt-1.5 flex-shrink-0" style={{ background: "#F59E0B" }}></span>
@@ -860,6 +967,7 @@ const UserManagement = () => {
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
               )}
               <div className="flex gap-3">
@@ -918,8 +1026,17 @@ const UserManagement = () => {
               </p>
               <div className="mb-6 p-3 rounded-xl" style={{ background: "#DBEAFE", border: "1px solid #93C5FD" }}>
                 <p className="text-sm" style={{ color: "#1E40AF" }}>
-                  <strong>Note:</strong> The user will be reactivated with 0 licenses. 
-                  You can allocate new licenses from the License Management section.
+                  {reactivateDialog.user?.role === "customer" ? (
+                    <>
+                      <strong>Note:</strong> They can sign in again, and the licenses suspended when they were deactivated
+                      come back, with end dates extended by the days they were off.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Note:</strong> The user will be reactivated with 0 licenses.
+                      You can allocate new licenses from the License Management section.
+                    </>
+                  )}
                 </p>
               </div>
 
@@ -945,6 +1062,197 @@ const UserManagement = () => {
           </div>
         </div>
       )}
+
+      {/* Delete permanently */}
+      {deleteDialog.open && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true">
+          <div className="max-w-lg w-full" style={{ background: T.white, border: `1px solid ${T.border}`, borderRadius: 20, boxShadow: T.shadowLg }}>
+            <div className="p-6" style={{ borderBottom: `1px solid ${T.border}` }}>
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ background: "linear-gradient(135deg, #B91C1C, #7F1D1D)" }}>
+                  <Trash2 className="h-6 w-6" style={{ color: T.white }} />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold" style={{ color: T.textDark }}>Delete {deleteDialog.user?.name}?</h3>
+                  <p className="text-sm" style={{ color: T.textMid }}>{deleteDialog.user?.email}</p>
+                </div>
+              </div>
+            </div>
+            <div className="p-6">
+              {deleteDialog.loading && !deleteDialog.canDelete && !deleteDialog.blockers.length ? (
+                <p className="text-sm py-4 text-center" style={{ color: T.textMid }}>Checking what depends on this user…</p>
+              ) : deleteDialog.canDelete ? (
+                <div className="mb-6 p-3 rounded-xl" style={{ background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B" }}>
+                  <p className="text-sm">This erases the account for good. It can't be undone.</p>
+                  <p className="text-xs mt-1">Safe here: this user has no licenses, payments or partners under them.</p>
+                </div>
+              ) : (
+                <div className="mb-6 p-3 rounded-xl" style={{ background: "#FEF3C7", border: "1px solid #FDE68A", color: "#92400E" }}>
+                  <p className="text-sm">
+                    <strong>Can't delete permanently:</strong> they have {deleteDialog.blockers.join(", ")}. Those records are kept for invoices and history.
+                  </p>
+                  <p className="text-sm mt-1">
+                    {deleteDialog.user?.isDeleted ? "They're already deactivated, so they can't sign in." : "Deactivate them instead: they can't sign in, and you can undo it later."}
+                  </p>
+                </div>
+              )}
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setDeleteDialog({ open: false, user: null, loading: false, canDelete: false, blockers: [] })}
+                  className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold"
+                  style={{ background: T.skyBg, color: T.textDark, border: `1px solid ${T.border}` }}
+                >
+                  Cancel
+                </button>
+                {deleteDialog.canDelete ? (
+                  <button
+                    onClick={confirmDelete}
+                    disabled={deleteDialog.loading}
+                    className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-50"
+                    style={{ background: "#B91C1C", color: T.white }}
+                  >
+                    {deleteDialog.loading ? "Deleting..." : "Delete permanently"}
+                  </button>
+                ) : (
+                  !deleteDialog.loading && !deleteDialog.user?.isDeleted && (
+                    <button
+                      onClick={() => {
+                        const u = deleteDialog.user;
+                        setDeleteDialog({ open: false, user: null, loading: false, canDelete: false, blockers: [] });
+                        handleDeactivateClick(u);
+                      }}
+                      className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold"
+                      style={{ background: "#EF4444", color: T.white }}
+                    >
+                      Deactivate instead
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* User details (click a row) */}
+      {detailUser && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={() => setDetailUser(null)}>
+          <aside
+            className="h-full w-full max-w-md overflow-y-auto"
+            style={{ background: T.white, boxShadow: T.shadowLg }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${detailUser.name} details`}
+          >
+            <div className="p-6" style={{ background: `linear-gradient(135deg, ${T.navy}, ${T.blue})` }}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-12 h-12 rounded-full flex items-center justify-center text-lg font-bold" style={{ background: T.white, color: T.navy }}>
+                    {detailUser.name?.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold truncate" style={{ color: T.white }}>{detailUser.name}</h3>
+                    <span className="text-xs font-semibold" style={{ color: T.cyanSoft }}>
+                      {ROLE_STYLE[detailUser.role]?.label || detailUser.role} · {detailUser.isDeleted ? "Deactivated" : "Active"}
+                    </span>
+                  </div>
+                </div>
+                <button onClick={() => setDetailUser(null)} className="p-2 rounded-lg" style={{ color: T.white }} aria-label="Close">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-3 text-sm" style={{ color: T.textDark }}>
+              <div className="flex items-center gap-3"><Mail className="w-4 h-4" style={{ color: T.textLight }} /> {detailUser.email}</div>
+              {detailUser.orgName && <div className="flex items-center gap-3"><Building2 className="w-4 h-4" style={{ color: T.textLight }} /> {detailUser.orgName}</div>}
+              <div className="flex items-center gap-3">
+                <MapPin className="w-4 h-4" style={{ color: T.textLight }} />
+                {detailUser.stateCode ? `${stateName(detailUser.stateCode)} · ${zoneOf(detailUser.stateCode)} zone` : "State not set"}
+              </div>
+              {detailUser.role === "channel_partner" && (
+                <div className="flex items-center gap-3"><Users className="w-4 h-4" style={{ color: T.textLight }} /> Under distributor: {nameOf(detailUser.parentDistributor) || "not linked"}</div>
+              )}
+              <div className="flex items-center gap-3">
+                <CalendarDays className="w-4 h-4" style={{ color: T.textLight }} />
+                {detailUser.isDeleted
+                  ? `Deactivated ${new Date(detailUser.deletedAt).toLocaleDateString("en-IN")}${detailUser.deletedBy?.name ? ` by ${detailUser.deletedBy.name}` : ""}`
+                  : `Joined ${new Date(detailUser.createdAt).toLocaleDateString("en-IN")}`}
+              </div>
+            </div>
+
+            <div className="px-6 pb-4 grid grid-cols-2 gap-3">
+              <button
+                onClick={() => navigate(`/license-explorer?q=${encodeURIComponent(detailUser.email)}`)}
+                className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold"
+                style={{ background: T.skyBg, color: T.navy, border: `1px solid ${T.border}` }}
+              >
+                <KeyRound className="w-4 h-4" /> Their licenses
+              </button>
+              {!detailUser.isDeleted && (
+                <button
+                  onClick={() => navigate("/license-allocation")}
+                  className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold"
+                  style={{ background: T.skyBg, color: T.navy, border: `1px solid ${T.border}` }}
+                >
+                  <Share2 className="w-4 h-4" /> Allocate license
+                </button>
+              )}
+            </div>
+
+            <div className="px-6 pb-4 pt-2" style={{ borderTop: `1px solid ${T.border}` }}>
+              <div className="flex items-center justify-between pt-3 mb-2">
+                <span className="text-xs font-bold uppercase tracking-wider" style={{ color: T.textMid }}>Recent activity</span>
+                <button onClick={() => navigate(`/activity?user=${detailUser._id}`)} className="text-xs font-semibold" style={{ color: T.blue }}>
+                  See all →
+                </button>
+              </div>
+              {recent.loading ? (
+                <p className="text-xs" style={{ color: T.textLight }}>Loading…</p>
+              ) : recent.entries.length === 0 ? (
+                <p className="text-xs" style={{ color: T.textLight }}>Nothing recorded yet.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {recent.entries.map((e) => (
+                    <li key={e.id} className="text-xs flex justify-between gap-3">
+                      <span style={{ color: e.outcome === "failed" ? "#B91C1C" : T.textDark }}>
+                        <b>{actorName(e)}</b> {describeAction(e.action)}
+                        {e.entityLabel && String(e.entityId) !== String(detailUser._id) ? ` · ${e.entityLabel}` : ""}
+                      </span>
+                      <span className="whitespace-nowrap" style={{ color: T.textLight }}>{timeAgo(e.at)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="px-6 pb-6 pt-2 space-y-3" style={{ borderTop: `1px solid ${T.border}` }}>
+              <div className="text-xs font-bold uppercase tracking-wider pt-3" style={{ color: T.textMid }}>Manage</div>
+              {detailUser.isDeleted ? (
+                <button onClick={() => handleReactivateClick(detailUser)} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold" style={{ background: "#10B981", color: T.white }}>
+                  <RotateCcw className="w-4 h-4" /> Reactivate
+                </button>
+              ) : (
+                <button onClick={() => handleDeactivateClick(detailUser)} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold" style={{ background: "#EF4444", color: T.white }}>
+                  <UserX className="w-4 h-4" /> Deactivate (can be undone)
+                </button>
+              )}
+              <button onClick={() => handleDeleteClick(detailUser)} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold" style={{ background: T.white, color: "#B91C1C", border: "1px solid #FECACA" }}>
+                <Trash2 className="w-4 h-4" /> Delete permanently
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      <AddUserDialog
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        onCreated={() => fetchActiveUsers()}
+        callerRole="company"
+        distributors={distributorsList}
+      />
     </div>
   );
 };

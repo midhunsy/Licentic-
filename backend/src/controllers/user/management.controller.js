@@ -6,6 +6,7 @@ import catchAsync from "../../utils/catchAsync.js";
 import User from "../../models/user.model.js";
 import ApiError from "../../utils/ApiError.js";
 import { withTransaction } from "../../utils/transaction.js";
+import { deactivateCustomer, restoreCustomerLicenses, afterCustomerRestored, deletionBlockers } from "./lifecycle.controller.js";
 import licenseModel from "../../models/license.model.js";
 import { sendAccountDeactivationEmail, sendAccountReactivationEmail, sendCompanyUserDeactivationNotificationEmail, sendCompanyUserReactivationNotificationEmail } from "../../services/email/email.service.js";
 
@@ -147,10 +148,10 @@ export const getActiveUsersForManagement = catchAsync(async (req, res, next) => 
     // Find active users who have licenses for this product
     const activeUsers = await User.find({
       _id: { $in: userIdsWithProduct }, // ✅ Only users with this product
-      role: { $in: ["distributor", "channel_partner"] },
+      role: { $in: ["distributor", "channel_partner", "customer"] },
       $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
     })
-      .select("name email role createdAt isActive isDeleted")
+      .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -163,10 +164,10 @@ export const getActiveUsersForManagement = catchAsync(async (req, res, next) => 
 
   // ✅ ORIGINAL QUERY (no product filter)
   const activeUsers = await User.find({
-    role: { $in: ["distributor", "channel_partner"] },
+    role: { $in: ["distributor", "channel_partner", "customer"] },
     $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
   })
-    .select("name email role createdAt isActive isDeleted")
+    .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted")
     .sort({ createdAt: -1 })
     .lean();
 
@@ -186,14 +187,23 @@ export const getDeactivationImpact = catchAsync(async (req, res, next) => {
     return next(new ApiError(404, "User not found"));
   }
 
-  if (!["distributor", "channel_partner"].includes(userToDeactivate.role)) {
+  if (!["distributor", "channel_partner", "customer"].includes(userToDeactivate.role)) {
     return next(
-      new ApiError(400, "Can only deactivate distributors or channel partners")
+      new ApiError(400, "Can only deactivate distributors, channel partners or customers")
     );
   }
 
-  // Import at top if not already imported
-  const licenseModel = (await import("../../models/license.model.js")).default;
+  // Whether the account could instead be erased for good (no licenses, payments, partners)
+  const deleteBlockers = await deletionBlockers(userToDeactivate._id);
+
+  if (userToDeactivate.role === "customer") {
+    const toSuspend = await licenseModel.countDocuments({ ownerUserId: userId, status: { $in: ["active", "queued"] } });
+    return sendResponse(res, 200, "Deactivation impact calculated", {
+      impact: { role: "customer", licensesToSuspend: toSuspend, customersAffected: 0, licensesToReclaim: 0, childDistributors: 0, childChannelPartners: 0, reclaimBreakdown: [] },
+      canDelete: deleteBlockers.length === 0,
+      deleteBlockers,
+    });
+  }
 
   // ✅ FIXED: Exclude revoked licenses (from previous deactivations)
   const ownedLicenses = await licenseModel
@@ -306,6 +316,8 @@ export const getDeactivationImpact = catchAsync(async (req, res, next) => {
       childChannelPartners,
       reclaimBreakdown,
     },
+    canDelete: deleteBlockers.length === 0,
+    deleteBlockers,
   });
 });
 
@@ -336,10 +348,10 @@ export const getDeactivatedUsers = catchAsync(async (req, res, next) => {
     const users = await User.find({
       _id: { $in: userIdsWithProduct }, // ✅ Only users with this product
       isDeleted: true,
-      role: { $in: ["distributor", "channel_partner"] }, // ✅ Add role filter for safety
+      role: { $in: ["distributor", "channel_partner", "customer"] }, // ✅ Add role filter for safety
     })
       .populate("deletedBy", "name") // ✅ ADD THIS to get who deactivated them
-      .select("name email role createdAt deletedAt deletedBy") // ✅ Include deletedBy
+      .select("name email role orgName stateCode parentDistributor createdAt isDeleted deletedAt deletedBy") // ✅ Include deletedBy
       .sort({ deletedAt: -1 })
       .lean();
 
@@ -353,10 +365,10 @@ export const getDeactivatedUsers = catchAsync(async (req, res, next) => {
   // ✅ ORIGINAL QUERY (no product filter)
   const users = await User.find({ 
     isDeleted: true,
-    role: { $in: ["distributor", "channel_partner"] }, // ✅ Add role filter for safety
+    role: { $in: ["distributor", "channel_partner", "customer"] }, // ✅ Add role filter for safety
   })
     .populate("deletedBy", "name") // ✅ ADD THIS
-    .select("name email role createdAt deletedAt deletedBy") // ✅ Include deletedBy
+    .select("name email role orgName stateCode parentDistributor createdAt isDeleted deletedAt deletedBy") // ✅ Include deletedBy
     .sort({ deletedAt: -1 })
     .lean();
 
@@ -388,8 +400,31 @@ export const reactivateUser = catchAsync(async (req, res, next) => {
   }
 
   // Check role
-  if (!["distributor", "channel_partner"].includes(user.role)) {
-    return next(new ApiError(400, "Can only reactivate distributors or channel partners"));
+  if (!["distributor", "channel_partner", "customer"].includes(user.role)) {
+    return next(new ApiError(400, "Can only reactivate distributors, channel partners or customers"));
+  }
+
+  // Customers get back the licenses that were suspended when they were deactivated
+  if (user.role === "customer") {
+    const session = await User.startSession();
+    let restored = [];
+    try {
+      await session.withTransaction(async () => {
+        await User.updateOne({ _id: user._id }, { $set: { isDeleted: false, deletedAt: null, deletedBy: null } }, { session });
+        restored = await restoreCustomerLicenses({ customer: user, currentUser, session });
+      });
+    } finally {
+      await session.endSession();
+    }
+    await recordAudit({ action: "user.reactivate", entityType: "user", entityId: user._id, meta: { role: "customer", licensesRestored: restored.length }, req });
+    afterCustomerRestored(res, { customer: user, currentUser, restored });
+    return sendResponse(res, 200, "Customer reactivated", {
+      user: { id: user._id, name: user.name, email: user.email, role: user.role },
+      licensesRestored: restored.length,
+      message: restored.length
+        ? `${restored.length} license(s) restored; their end dates were extended by the days they were suspended.`
+        : "The customer can sign in again.",
+    });
   }
 
   // Reactivate user
@@ -457,15 +492,20 @@ export const deactivateDistributorOrCP = withTransaction(
     }
 
     // 3. Validate role
-    if (!["distributor", "channel_partner"].includes(userToDeactivate.role)) {
+    if (!["distributor", "channel_partner", "customer"].includes(userToDeactivate.role)) {
       return next(
-        new ApiError(400, "Can only deactivate distributors or channel partners")
+        new ApiError(400, "Can only deactivate distributors, channel partners or customers")
       );
     }
 
     // 4. Check if already deactivated
     if (userToDeactivate.isDeleted) {
       return next(new ApiError(400, "User is already deactivated"));
+    }
+
+    // Customers: sign-in blocked and licenses suspended (restored on reactivation)
+    if (userToDeactivate.role === "customer") {
+      return deactivateCustomer({ req, res, session, currentUser, customer: userToDeactivate });
     }
 
     // ============================================================

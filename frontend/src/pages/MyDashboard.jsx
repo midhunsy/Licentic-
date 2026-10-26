@@ -246,9 +246,11 @@ export default function MyDashboard() {
       if (!to) return undefined;
       if (to.startsWith("/license-explorer")) return canExplore ? to : undefined;
       if (to.startsWith("/reports")) return canReports ? to : undefined;
+      if (to.startsWith("/create-license")) return canSee(user, ["company"], "/create-license") ? to : undefined;
+      if (to.startsWith("/license-allocation")) return canSee(user, ["company", "distributor", "channel_partner"], "/license-allocation") ? to : undefined;
       return to;
     },
-    [canExplore, canReports]
+    [canExplore, canReports, user]
   );
   const go = useCallback((to) => {
     const target = linkTo(to);
@@ -339,20 +341,23 @@ export default function MyDashboard() {
     };
   }, [data, go]);
 
+  // Where the stock tiles lead: pools for the organization, allocation for partners
+  const stockTo = isPartner ? "/license-allocation" : "/create-license";
+  const thisMonth = data?.monthlyNew?.at(-1)?.month;
   const kpiTiles = useMemo(() => {
     if (!k) return [];
     const all = {
       active: { icon: KeyRound, label: "Active licenses", value: k.activeLicenses.toLocaleString("en-IN"), hint: "Held by customers", to: "/license-explorer?status=active&ownerRole=customer" },
-      customers: { icon: Users, label: "Active customers", value: k.activeCustomers.toLocaleString("en-IN"), hint: isPartner ? "In your network" : "With at least one license" },
-      new: { icon: Sparkles, label: "New this month", value: k.newThisMonth.toLocaleString("en-IN"), hint: `${k.newLastMonth} last month`, trend: <Trend now={k.newThisMonth} before={k.newLastMonth} /> },
+      customers: { icon: Users, label: "Active customers", value: k.activeCustomers.toLocaleString("en-IN"), hint: isPartner ? "In your network" : "With at least one license", to: "/license-explorer?status=active&ownerRole=customer" },
+      new: { icon: Sparkles, label: "New this month", value: k.newThisMonth.toLocaleString("en-IN"), hint: `${k.newLastMonth} last month`, trend: <Trend now={k.newThisMonth} before={k.newLastMonth} />, to: thisMonth ? `/license-explorer?ownerRole=customer&createdFrom=${monthRange(thisMonth).from}&createdTo=${monthRange(thisMonth).to}` : undefined },
       expiring: { icon: CalendarClock, label: "Expiring in 30 days", value: k.expiring30, hint: `${k.expiring7} within 7 days`, to: "/license-explorer?expiringInDays=30&ownerRole=customer", tone: k.expiring7 ? "#DC2626" : k.expiring30 ? "#D97706" : undefined },
-      stock: { icon: Package, label: isPartner ? "Your stock" : "Units available", value: (st?.remaining ?? k.stockRemaining).toLocaleString("en-IN"), hint: st ? `of ${st.total.toLocaleString("en-IN")} in ${st.pools} pool${st.pools === 1 ? "" : "s"}` : "Ready to allocate" },
-      utilization: { icon: Gauge, label: "Stock used", value: `${st?.total ? Math.round((st.allocated / st.total) * 100) : 0}%`, progress: st?.total ? (st.allocated / st.total) * 100 : 0, hint: st ? `${st.allocated.toLocaleString("en-IN")} units allocated` : undefined },
+      stock: { icon: Package, label: isPartner ? "Your stock" : "Units available", value: (st?.remaining ?? k.stockRemaining).toLocaleString("en-IN"), hint: st ? `of ${st.total.toLocaleString("en-IN")} in ${st.pools} pool${st.pools === 1 ? "" : "s"}` : "Ready to allocate", to: stockTo },
+      utilization: { icon: Gauge, label: "Stock used", value: `${st?.total ? Math.round((st.allocated / st.total) * 100) : 0}%`, progress: st?.total ? (st.allocated / st.total) * 100 : 0, hint: st ? `${st.allocated.toLocaleString("en-IN")} units allocated` : undefined, to: stockTo },
       revenue: k.revenueThisMonth === null || k.revenueThisMonth === undefined ? null : { icon: IndianRupee, label: "Net revenue this month", value: inrShort(k.revenueThisMonth), hint: `${inr(k.revenueLastMonth)} last month`, to: "/reports", trend: <Trend now={k.revenueThisMonth} before={k.revenueLastMonth} money /> },
     };
     const allowed = kpisFor(role).map((x) => x.id);
     return (prefs.kpis || allowed).filter((id) => allowed.includes(id) && all[id]).map((id) => ({ id, ...all[id], to: linkTo(all[id].to) }));
-  }, [k, st, isPartner, prefs.kpis, role, linkTo]);
+  }, [k, st, isPartner, prefs.kpis, role, linkTo, thisMonth, stockTo]);
 
   const insights = useMemo(() => buildInsights(data).map((i) => ({ ...i, to: linkTo(i.to) })), [data, linkTo]);
   const greetingChips = k

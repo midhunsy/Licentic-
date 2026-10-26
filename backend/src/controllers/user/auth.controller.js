@@ -22,11 +22,39 @@ const issueMfaChallenge = (user) =>
   jwt.sign({ userid: String(user._id), typ: "mfa" }, config.jwtSecret, { expiresIn: "5m" });
 
 // Controller to login user
+// A failed sign-in is recorded against every account with that email (in each organization),
+// so the account's owner, their partners and the organization can see attempts on it
+const recordFailedSignIn = async (email, err, req) => {
+  if (!email || ![401, 403, 409].includes(err?.statusCode)) return;
+  const matches = await withoutTenantScope(() =>
+    User.find({ email: String(email).toLowerCase().trim() }).select("_id tenantId").limit(5).lean()
+  );
+  for (const m of matches) {
+    await recordAudit({
+      action: "auth.login_failed",
+      entityType: "user",
+      entityId: m._id,
+      tenantId: m.tenantId,
+      actorId: null,
+      actorRole: "anonymous",
+      req,
+      outcome: "failed",
+      meta: { reason: err.message },
+    });
+  }
+};
+
 export const loginUser = catchAsync(async (req, res, next) => {
   const { email, password, role, source, tenant } = req.body;
 
   // Rejects bad credentials, deactivated accounts, and ambiguous multi-organization emails
-  const user = await loginUserService({ email, password, role, source, tenant });
+  let user;
+  try {
+    user = await loginUserService({ email, password, role, source, tenant });
+  } catch (err) {
+    await recordFailedSignIn(email, err, req);
+    throw err;
+  }
 
   if (user.mfaEnabled) {
     return sendResponse(res, 200, "Enter the code from your authenticator app", {
@@ -58,6 +86,7 @@ export const verifyMfaLogin = catchAsync(async (req, res, next) => {
   if (!user || user.isDeleted || !user.mfaEnabled) return next(new ApiError(401, "Invalid sign-in attempt"));
 
   if (!verifyTotp(user.mfaSecret, code)) {
+    await recordAudit({ action: "auth.mfa_failed", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: null, actorRole: "anonymous", req, outcome: "failed", meta: { reason: "Wrong authentication code" } });
     return next(new ApiError(401, "Invalid authentication code"));
   }
 
@@ -74,7 +103,18 @@ export const refreshSession = catchAsync(async (req, res) => {
 
 // Controller to log out this device (revokes its refresh tokens, clears cookies)
 export const logoutUser = catchAsync(async (req, res) => {
+  // Sign-out needs no valid session; when the access token is still good, say who left
+  let who = null;
+  try {
+    const raw = req.get("authorization")?.replace(/^Bearer\s+/i, "") || req.cookies?.accessToken;
+    if (raw) who = jwt.verify(raw, config.jwtSecret);
+  } catch {
+    who = null;
+  }
   await endSession(req, res);
+  if (who?.typ === "access" && who.userid) {
+    await recordAudit({ action: "auth.logout", entityType: "user", entityId: who.userid, tenantId: who.tenantId || undefined, actorId: who.userid, actorRole: who.role, req });
+  }
   sendResponse(res, 200, "Logged out");
 });
 

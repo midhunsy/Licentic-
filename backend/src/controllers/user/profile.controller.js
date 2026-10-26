@@ -1,4 +1,9 @@
 // Account creation and the caller's own profile
+import crypto from "crypto";
+import Organization from "../../models/organization.model.js";
+import { sendAccountCredentialsEmail } from "../../services/email/email.service.js";
+import { dashboardLoginUrl } from "../../services/partnerProgram.service.js";
+import logger from "../../config/logger.config.js";
 import { createUserService, getUserService } from "../../services/user.service.js";
 import { resolveTenantForPublicRequest } from "../../services/tenant.service.js";
 import { recordAudit } from "../../services/audit.service.js";
@@ -19,11 +24,33 @@ const CREATABLE_ROLES = {
 
 // Controller to create a new user
 export const createUser = catchAsync(async (req, res, next) => {
-  const { name, email, password, role = "customer", orgName, source, tenant } = req.body;
+  const { name, email, role = "customer", orgName, source, tenant, stateCode } = req.body;
+  let { password } = req.body;
 
   const callerRole = req.user?.role || "anonymous";
   if (!(CREATABLE_ROLES[callerRole] || []).includes(role)) {
     return next(new ApiError(403, `You are not allowed to create a ${role} account`));
+  }
+  if (!req.user && !password) return next(new ApiError(400, "Password is required"));
+
+  // Someone adding a person from the dashboard: temporary password, emailed, changed at first login
+  let temporaryPassword = null;
+  if (!password) {
+    temporaryPassword = crypto.randomBytes(12).toString("base64url");
+    password = temporaryPassword;
+  }
+
+  // A channel partner sits under a distributor: the caller when a distributor adds one,
+  // otherwise the active distributor the company picked
+  let parentDistributor;
+  if (role === "channel_partner" && req.user) {
+    if (callerRole === "distributor") {
+      parentDistributor = req.user.userid;
+    } else if (req.body.parentDistributor) {
+      const distributor = await User.findOne({ _id: req.body.parentDistributor, role: "distributor", isDeleted: { $ne: true } }).select("_id").lean();
+      if (!distributor) return next(new ApiError(400, "Pick an active distributor for this channel partner"));
+      parentDistributor = distributor._id;
+    }
   }
 
   // Logged-in callers create inside their own organization; anonymous sign-ups go
@@ -38,12 +65,33 @@ export const createUser = catchAsync(async (req, res, next) => {
     orgName,
     source,
     tenantId,
+    ...(stateCode ? { stateCode } : {}),
+    ...(parentDistributor ? { parentDistributor } : {}),
+    ...(temporaryPassword ? { mustChangePassword: true, isDefaultPassword: true } : {}),
   });
 
   await recordAudit({ action: "user.create", entityType: "user", entityId: user._id, tenantId, after: { role, email: user.email } });
 
-  // Send response
-  sendResponse(res, 201, "User created successfully", { user });
+  if (temporaryPassword) {
+    try {
+      await sendAccountCredentialsEmail({
+        email: user.email,
+        name: user.name,
+        role,
+        password: temporaryPassword,
+        loginUrl: dashboardLoginUrl(),
+        organizationName: (await Organization.findById(tenantId).select("name").lean())?.name,
+      });
+    } catch (err) {
+      logger.error("New user credentials email failed", { userId: user._id, error: err.message });
+    }
+  }
+
+  sendResponse(res, 201, "User created successfully", {
+    user,
+    // Shown once, for when email isn't configured; they must change it at first login
+    ...(temporaryPassword ? { temporaryPassword } : {}),
+  });
 });
 
 // Controller to get user by logged in User ID

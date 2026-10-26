@@ -46,7 +46,91 @@ const Select = ({ label, value, onChange, children }) => (
   </label>
 );
 
-function LicenseDetail({ licenseId, onClose, canRemoveDevices }) {
+// Suspend / reactivate from the detail view. The organization acts directly; distributors and
+// channel partners send a request the organization approves (same rules as the Licenses page).
+function LicenseActions({ license, role, onDone }) {
+  const [mode, setMode] = useState(null); // "suspend" | "reactivate"
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const direct = role === "company";
+  const canAct = (direct || ["distributor", "channel_partner"].includes(role)) && license.owner?.role !== "company";
+  const suspendable = ["active", "queued", "inactive"].includes(license.status);
+  const reactivatable = license.status === "suspended";
+  if (!canAct || (!suspendable && !reactivatable)) return null;
+
+  const submit = async () => {
+    if (mode === "suspend" && !reason.trim()) return toast.error("Give a reason for the suspension");
+    setBusy(true);
+    try {
+      const id = license.id;
+      const url = mode === "suspend"
+        ? direct ? `/api/license/suspend/${id}` : `/api/license/request-suspension/${id}`
+        : direct ? `/api/license/reactivate/${id}` : `/api/license/request-reactivation/${id}`;
+      const { data } = await API.post(url, mode === "suspend" ? { reason: reason.trim() } : {});
+      toast.success(
+        direct
+          ? mode === "suspend"
+            ? `License suspended${data.totalSuspended > 1 ? ` (${data.totalSuspended} including licenses allocated from it)` : ""}`
+            : "License reactivated"
+          : `${mode === "suspend" ? "Suspension" : "Reactivation"} request sent to the organization for approval`
+      );
+      setMode(null);
+      setReason("");
+      onDone();
+    } catch (err) {
+      toast.error(errorMessage(err, `Could not ${mode} the license`));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-lg border p-3 bg-gray-50">
+      {!mode ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-gray-500 mr-auto">Actions</span>
+          {suspendable && (
+            <Button size="sm" variant="outline" className="text-amber-700 border-amber-300" onClick={() => setMode("suspend")}>
+              {direct ? "Suspend license" : "Request suspension"}
+            </Button>
+          )}
+          {reactivatable && (
+            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700" onClick={() => setMode("reactivate")}>
+              {direct ? "Reactivate license" : "Request reactivation"}
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-sm">
+            {mode === "suspend"
+              ? "The license stops working in the product (and so do licenses allocated from it). Reactivating later extends its end date by the days it was off."
+              : "The license works again; its end date is extended by the days it was suspended."}
+          </p>
+          {mode === "suspend" && (
+            <textarea
+              className="w-full border rounded-md p-2 text-sm"
+              rows={2}
+              placeholder="Reason (the owner sees this in their email)"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={300}
+              autoFocus
+            />
+          )}
+          <div className="flex gap-2 justify-end">
+            <Button size="sm" variant="ghost" onClick={() => { setMode(null); setReason(""); }} disabled={busy}>Cancel</Button>
+            <Button size="sm" onClick={submit} disabled={busy} className={mode === "suspend" ? "bg-amber-600 hover:bg-amber-700" : "bg-emerald-600 hover:bg-emerald-700"}>
+              {busy && <Loader2 className="animate-spin" />} {mode === "suspend" ? (direct ? "Suspend" : "Send request") : direct ? "Reactivate" : "Send request"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function LicenseDetail({ licenseId, onClose, canRemoveDevices, role, onChanged }) {
   const [data, setData] = useState(null);
 
   const load = useCallback(async () => {
@@ -105,6 +189,15 @@ function LicenseDetail({ licenseId, onClose, canRemoveDevices }) {
               {l.organization && <div><div className="text-gray-500 text-xs">Organization</div><div>{l.organization.name}</div></div>}
               <div><div className="text-gray-500 text-xs">License ID</div><code className="text-xs">{l.id}</code></div>
             </div>
+
+            <LicenseActions
+              license={l}
+              role={role}
+              onDone={async () => {
+                setData(await load());
+                onChanged?.();
+              }}
+            />
 
             {limits.length > 0 && (
               <section>
@@ -204,6 +297,7 @@ export default function LicenseExplorer() {
   const [moreFilters, setMoreFilters] = useState(false);
   const [options, setOptions] = useState({ products: [], plans: [], partners: [], organizations: [] });
   const [openId, setOpenId] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0); // bumped after a suspend/reactivate
 
   const filters = useMemo(() => Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) || ""])), [params]);
   const setFilter = useCallback(
@@ -254,7 +348,13 @@ export default function LicenseExplorer() {
       setLoading(true);
       try {
         const { data: d } = await API.get(`/api/reports/licenses?${query}`);
-        if (!cancelled) setData(d);
+        if (!cancelled) {
+          setData(d);
+          // A link with an exact license key opens that license straight away
+          const key = (new URLSearchParams(query).get("q") || "").trim().toUpperCase();
+          const hit = key.startsWith("LIC-") && (d.rows || []).find((r) => r.licenseKey === key);
+          if (hit) setOpenId(hit.id);
+        }
       } catch (err) {
         if (!cancelled) toast.error(errorMessage(err, "Search failed"));
       } finally {
@@ -265,7 +365,7 @@ export default function LicenseExplorer() {
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, refreshKey]);
 
   const exportCsv = async () => {
     try {
@@ -460,7 +560,7 @@ export default function LicenseExplorer() {
         </CardContent>
       </Card>
 
-      {openId && <LicenseDetail licenseId={openId} onClose={() => setOpenId(null)} canRemoveDevices={["company", "admin"].includes(role)} />}
+      {openId && <LicenseDetail licenseId={openId} onClose={() => setOpenId(null)} canRemoveDevices={["company", "admin"].includes(role)} role={role} onChanged={() => setRefreshKey((k) => k + 1)} />}
     </div>
   );
 }
