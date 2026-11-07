@@ -1,3 +1,5 @@
+import PasswordRules from "@/components/PasswordRules";
+import { passwordOk } from "@/lib/passwordPolicy";
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -24,8 +26,8 @@ export default function ChangePassword() {
     e.preventDefault();
     setError('');
 
-    if (form.newPassword.length < 8) {
-      setError('New password must be at least 8 characters long');
+    if (!passwordOk(form.newPassword, user || {})) {
+      setError('Choose a new password that meets all the rules');
       return;
     }
     if (form.newPassword !== form.confirmPassword) {
@@ -74,7 +76,7 @@ export default function ChangePassword() {
               <Label htmlFor="newPassword">New password</Label>
               <Input id="newPassword" type="password" autoComplete="new-password" required
                 value={form.newPassword} onChange={handleChange('newPassword')} />
-              <p className="text-xs text-slate-500">Minimum 8 characters</p>
+              <PasswordRules password={form.newPassword} email={user?.email} name={user?.name} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="confirmPassword">Confirm new password</Label>

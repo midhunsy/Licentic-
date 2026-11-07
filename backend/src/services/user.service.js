@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import User from "../models/user.model.js";
+import User, { BCRYPT_ROUNDS } from "../models/user.model.js";
 import ApiError from "../utils/ApiError.js";
 import {
   assertProjectUserUnique,
@@ -20,6 +20,7 @@ export const toPublicUser = (user) => {
     "resetPasswordExpires",
     "mfaSecret",
     "mfaPendingSecret",
+    "mfaBackupCodes",
     "tokenVersion",
     "__v",
     "createdAt",
@@ -27,6 +28,7 @@ export const toPublicUser = (user) => {
   ]) {
     delete userObj[field];
   }
+  if (userObj.invite) delete userObj.invite.tokenHash;
   return userObj;
 };
 
@@ -86,6 +88,14 @@ export const loginUserService = async ({ email, password, role, source, tenant }
   const user = matches[0];
   if (user.isDeleted) {
     throw new ApiError(403, "Your account has been deactivated. Please contact support.");
+  }
+
+  // Re-hash with today's work factor while the password is at hand (older accounts used 10)
+  if (bcrypt.getRounds(user.password) < BCRYPT_ROUNDS) {
+    user.password = password;
+    const at = user.passwordChangedAt;
+    await user.save({ validateBeforeSave: false });
+    if (at !== undefined) await User.updateOne({ _id: user._id }, { $set: { passwordChangedAt: at } });
   }
 
   return user;

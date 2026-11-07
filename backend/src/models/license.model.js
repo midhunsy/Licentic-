@@ -73,6 +73,10 @@ const LicenseSchema = new Schema(
       default: false,
     },
 
+    // A partner's pool that wallet activations draw from, and the wallet line that paid for a license
+    walletPool: { type: Boolean, default: false },
+    walletEntryId: { type: Schema.Types.ObjectId, ref: "WalletEntry", default: null },
+
     createdBy: {
       type: Schema.Types.ObjectId,
       ref: "user",

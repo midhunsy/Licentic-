@@ -33,6 +33,11 @@ import {
   setupMfa,
   enableMfa,
   disableMfa,
+  backupCodesStatus,
+  regenerateBackupCodes,
+  getInvite,
+  acceptInvite,
+  resendInvite,
 } from "../controllers/user.controller.js";
 import { exportMyData, eraseMyAccount } from "../controllers/privacy.controller.js";
 import { deleteUser } from "../controllers/user/lifecycle.controller.js";
@@ -54,6 +59,8 @@ router.post("/change-password", protect, validate(changePasswordSchema), changeP
 router.post("/mfa/setup", protect, setupMfa);
 router.post("/mfa/enable", protect, enableMfa);
 router.post("/mfa/disable", protect, disableMfa);
+router.get("/mfa/backup-codes", protect, backupCodesStatus);
+router.post("/mfa/backup-codes", protect, regenerateBackupCodes);
 // Dashboard personalization (any signed-in user, incl. staff for themselves)
 router.get("/me/preferences", protect, getPreferences);
 router.put("/me/preferences", protect, updatePreferences);
@@ -71,6 +78,10 @@ router.patch("/update/me", protect, validate(updateUserSchema), updateUser);
 router.get("/get-distributors", protect, restrictTo("company"), fetchDistributors);
 
 router.post("/forgot-password", passwordResetLimiter, forgotPassword);
+// Invitations: open the link, choose a password (public, rate limited); send a new one
+router.get("/invite/:token", authLimiter, getInvite);
+router.post("/invite/:token", authLimiter, acceptInvite);
+router.post("/:userId/invite", protect, restrictTo("admin", "company", "distributor", "channel_partner"), resendInvite);
 router.post("/reset-password/:token", passwordResetLimiter, resetPassword);
 
 router.get(

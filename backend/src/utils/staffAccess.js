@@ -13,7 +13,7 @@ export const STAFF_MODULES = {
   licenses: "License pools, allocations, suspensions and requests",
   partners: "Partner program applications",
   users: "Distributors, channel partners and customers",
-  payments: "Transactions and refunds",
+  payments: "Transactions, refunds, partner commissions and wallets",
   support: "Support tickets",
   reports: "Dashboards, analytics, alerts and exports",
   settings: "Organization details, API keys, CORS and audit log",
@@ -31,6 +31,7 @@ const MODULE_ROUTES = [
   ["/api/licenseType", "products"],
   ["/api/feature-registry", "products"],
   ["/api/license", "licenses"],
+  ["/api/stock-requests", "licenses"],
   ["/api/lms", "licenses"],
   ["/api/renewal", "licenses"],
   ["/api/usage", "licenses"],
@@ -40,6 +41,8 @@ const MODULE_ROUTES = [
   ["/api/user", "users"],
   ["/api/auth", "users"],
   ["/api/payment", "payments"],
+  ["/api/commissions", "payments"],
+  ["/api/wallet", "payments"],
   ["/api/customer-support", "support"],
   ["/api/reports/licenses", "licenses"],
   ["/api/reports/dashboard", "reports"],
@@ -56,7 +59,7 @@ const MODULE_ROUTES = [
 // The staff member's own account, under /api/user and /api/auth
 const SELF_SERVICE = [
   /^\/(me|logout|logout-all|change-password|update\/me|me\/data-export|me\/preferences|me\/background)$/,
-  /^\/mfa\/(setup|enable|disable)$/,
+  /^\/mfa\/(setup|enable|disable|backup-codes)$/,
 ];
 
 // Reads every staff member needs whatever their modules (the dashboard's product filter)

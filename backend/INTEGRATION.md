@@ -124,15 +124,14 @@ is involved (a web page is public); the code only reads public prices by the pro
 Copy the ready-made code from **API keys → Pricing on your website**, or write it yourself:
 
 ```html
-<div data-licentic-pricing="GEOTRACK_X3QS"
-     data-buy-url="https://yourproduct.com/signup?plan={planId}&cycle={cycle}"></div>
+<div data-licentic-pricing="GEOTRACK_X3QS" data-buy-url="licentic"></div>
 <script src="https://dashboard.licentic.org/api/public/pricing-widget.js" async></script>
 ```
 
 | Attribute | Meaning |
 |---|---|
 | `data-licentic-pricing` | The product code from the Products page (required) |
-| `data-buy-url` | Button link; `{planId}` `{plan}` `{cycle}` `{licenseId}` are filled in. Leave out for no buttons |
+| `data-buy-url` | `licentic` (recommended): buttons open Licentic's checkout (below). Or your own link, with `{planId}` `{plan}` `{cycle}` `{licenseId}` filled in. Leave out for no buttons |
 | `data-buy-text` | Button text (default "Get started") |
 | `data-cycle` | Cycle shown first: `monthly`, `quarterly`, `half-yearly`, `yearly` |
 | `data-accent` | Accent colour, e.g. `#0EA5E9` |
@@ -149,8 +148,29 @@ purchase would use (pass it to `POST /api/lms/purchase-license`). In the browser
 `LicenticPricing.load("GEOTRACK_X3QS")` returns it too, and the widget's element fires a
 `licentic:pricing` event with it.
 
-Charge what this feed shows: create the Razorpay order with the cycle's `total` (in paise:
-× 100) so the website and checkout always agree.
+### Licentic checkout (no payment code on your site)
+
+With `data-buy-url="licentic"`, a plan's button opens `https://dashboard.licentic.org/buy/{licenseId}?cycle=yearly`:
+a secure page where the buyer picks the billing cycle, enters their name and email (and,
+if they like, a password for the customer portal) and pays with Razorpay. Licentic creates the
+payment order itself at the plan's real price, issues the license when Razorpay confirms the
+payment, and emails the license key and GST invoice. Each plan in the JSON feed has this link as
+`checkoutUrl`, so a custom design can use it too. Someone who already has an account is asked to
+sign in first and comes straight back to the checkout.
+
+### Taking payment on your own site
+
+If your backend creates its own Razorpay order, charge what the feed shows: the cycle's `total`
+(in paise: × 100), and send the same `amount` to `POST /api/lms/purchase-license`.
+
+- Licentic compares that amount with the plan's price. A different amount is recorded in the
+  organization's activity log (`PURCHASE_PRICE_CHECK=warn`, the default) or refused with a 400
+  that states the correct price (`PURCHASE_PRICE_CHECK=enforce`). Switch to `enforce` once every
+  product site charges the feed's prices.
+- The pre-GST value and GST are stored with the purchase, so the GST invoice shows the right
+  taxable value.
+- A payment lower than its order (by ₹1 or more) issues no license: it is flagged under
+  *paid, not fulfilled* in System status, to refund or settle by hand.
 
 ## 5. Go-live checklist
 

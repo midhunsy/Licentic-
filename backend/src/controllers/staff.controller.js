@@ -12,7 +12,7 @@ import catchAsync from "../utils/catchAsync.js";
 import { createUserService } from "../services/user.service.js";
 import { revokeAllSessions } from "../services/session.service.js";
 import { recordAudit } from "../services/audit.service.js";
-import { sendAccountCredentialsEmail } from "../services/email/email.service.js";
+import { issueInvite, unusablePassword } from "../services/invite.service.js";
 import { dashboardLoginUrl } from "../services/partnerProgram.service.js";
 import { STAFF_MODULES, normalizePermissions } from "../utils/staffAccess.js";
 import logger from "../config/logger.config.js";
@@ -51,36 +51,20 @@ export const createStaff = catchAsync(async (req, res, next) => {
   const permissions = validatePermissions(req.body.permissions || []);
   if (!permissions.length) return next(new ApiError(400, "Give the staff member at least one permission"));
 
-  const tempPassword = crypto.randomBytes(12).toString("base64url");
   const staff = await createUserService({
     name: String(name).trim(),
     email,
     role: "staff",
-    password: tempPassword,
-    mustChangePassword: true,
-    isDefaultPassword: true,
+    password: unusablePassword(),
     tenantId: req.user.tenantId,
     permissions,
   });
 
-  try {
-    await sendAccountCredentialsEmail({
-      email: staff.email,
-      name: staff.name,
-      role: "staff",
-      password: tempPassword,
-      loginUrl: dashboardLoginUrl(),
-      organizationName: (await Organization.findById(req.user.tenantId).select("name").lean())?.name,
-    });
-  } catch (err) {
-    logger.error("Staff credentials email failed", { staffId: staff._id, error: err.message });
-  }
-
   await recordAudit({ action: "staff.create", entityType: "user", entityId: staff._id, after: { email: staff.email, permissions }, req });
+  const invite = await issueInvite(staff._id, { invitedBy: req.user.staff?.id || req.user.userid, req });
   sendResponse(res, 201, "Staff member created", {
     staff: { _id: staff._id, name: staff.name, email: staff.email, permissions },
-    // Shown once, for when email isn't configured; they must change it at first login
-    temporaryPassword: tempPassword,
+    invite,
   });
 });
 

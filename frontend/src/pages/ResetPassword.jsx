@@ -1,6 +1,8 @@
 // ResetPassword.jsx
 // Place this at: src/pages/ResetPassword.jsx
 
+import PasswordRules from "@/components/PasswordRules";
+import { passwordOk } from "@/lib/passwordPolicy";
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -26,12 +28,7 @@ export default function ResetPassword() {
   
   const [errors, setErrors] = useState({});
 
-  const validatePassword = (password) => {
-    if (password.length < 8) {
-      return 'Password must be at least 8 characters long';
-    }
-    return null;
-  };
+  const validatePassword = (password) => (passwordOk(password) ? null : "Choose a password that meets all the rules below");
 
   const handleChange = (field, value) => {
     setFormData(prev => ({
@@ -162,7 +159,7 @@ export default function ResetPassword() {
               {errors.password && (
                 <p className="text-sm text-red-500">{errors.password}</p>
               )}
-              <p className="text-xs text-slate-500">Minimum 8 characters</p>
+              <PasswordRules password={formData.password} />
             </div>
 
             <div className="space-y-2">

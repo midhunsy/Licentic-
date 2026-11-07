@@ -10,7 +10,7 @@ import catchAsync from "../utils/catchAsync.js";
 import { slugify } from "../services/tenant.service.js";
 import { createUserService } from "../services/user.service.js";
 import { recordAudit } from "../services/audit.service.js";
-import { sendAccountCredentialsEmail } from "../services/email/email.service.js";
+import { issueInvite, unusablePassword } from "../services/invite.service.js";
 import { dashboardLoginUrl } from "../services/partnerProgram.service.js";
 import logger from "../config/logger.config.js";
 
@@ -78,7 +78,6 @@ export const createOrganization = catchAsync(async (req, res, next) => {
 
   const org = await Organization.create({ ...fields, slug });
 
-  const tempPassword = crypto.randomBytes(12).toString("base64url");
   let ownerUser;
   try {
     ownerUser = await createUserService({
@@ -86,9 +85,7 @@ export const createOrganization = catchAsync(async (req, res, next) => {
       email: owner.email,
       role: "company",
       orgName: fields.name,
-      password: tempPassword,
-      mustChangePassword: true,
-      isDefaultPassword: true,
+      password: unusablePassword(),
       tenantId: org._id,
     });
   } catch (err) {
@@ -96,25 +93,14 @@ export const createOrganization = catchAsync(async (req, res, next) => {
     throw err;
   }
 
-  try {
-    await sendAccountCredentialsEmail({
-      email: ownerUser.email,
-      name: ownerUser.name,
-      role: "company",
-      password: tempPassword,
-      loginUrl: dashboardLoginUrl(),
-      organizationName: org.name,
-    });
-  } catch (err) {
-    logger.error("Organization owner credentials email failed", { orgId: org._id, error: err.message });
-  }
+  const invite = await issueInvite(ownerUser._id, { invitedBy: req.user.userid, req });
 
   await recordAudit({ action: "organization.create", entityType: "organization", entityId: org._id, tenantId: org._id, after: { name: org.name, slug }, req });
 
   sendResponse(res, 201, "Organization created", {
     organization: org,
     owner: { _id: ownerUser._id, name: ownerUser.name, email: ownerUser.email },
-    temporaryPassword: tempPassword,
+    invite,
   });
 });
 

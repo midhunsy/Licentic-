@@ -117,6 +117,8 @@ const run = async () => {
   // ---------------------------------------------------------------- USERS
   // Privileged accounts can't be self-registered; the harness seeds them in the database.
   const stamp = Date.now();
+  // The one-time part of an invitation link returned to whoever created the account
+  const inviteToken = (r) => String(r?.json?.invite?.url || "").split("/accept-invite/")[1];
   const SEED_PW = process.env.SEED_PASSWORD || "Pass@12345";
   const companyEmail = process.env.SEED_COMPANY_EMAIL;
   const adminEmail = process.env.SEED_ADMIN_EMAIL;
@@ -1093,21 +1095,17 @@ const run = async () => {
     token: adminToken,
     body: { name: `Second Vendor ${stamp}`, gstin: "29ABCDE1234F1Z5", owner: { name: "Org B Owner", email: `ownerb${stamp}@example.com` } },
   });
-  check("P2: platform admin creates an organization with an owner", orgB.status === 201 && !!orgB.json?.temporaryPassword, `got ${orgB.status}: ${JSON.stringify(orgB.json).slice(0, 160)}`);
+  check("P2: platform admin creates an organization; the owner gets an invitation, not a password", orgB.status === 201 && !!inviteToken(orgB) && !orgB.json?.temporaryPassword, `got ${orgB.status}: ${JSON.stringify(orgB.json).slice(0, 160)}`);
   const orgBId = orgB.json?.organization?._id;
   const orgBSlug = orgB.json?.organization?.slug;
 
   const companyCantCreateOrg = await call("POST", "/api/organizations", { token: companyToken, body: { name: "Nope", owner: { name: "x", email: "x@example.com" } } });
   check("P2: a company can't create organizations (403)", companyCantCreateOrg.status === 403, `got ${companyCantCreateOrg.status}`);
 
-  const ownerBLogin = await call("POST", "/api/user/login", { body: { email: `ownerb${stamp}@example.com`, password: orgB.json?.temporaryPassword } });
-  check("P2: new owner must change the temporary password", ownerBLogin.json?.user?.mustChangePassword === true, JSON.stringify(ownerBLogin.json?.user?.mustChangePassword));
-  const ownerBChange = await call("POST", "/api/user/change-password", {
-    token: ownerBLogin.json?.token,
-    body: { currentPassword: orgB.json?.temporaryPassword, newPassword: "OrgB@123456", confirmPassword: "OrgB@123456" },
-  });
-  const tokenB = ownerBChange.json?.token;
-  check("P2: owner changes password and gets a fresh session", ownerBChange.status === 200 && !!tokenB, `got ${ownerBChange.status}`);
+  const ownerBNoPw = await call("POST", "/api/user/login", { body: { email: `ownerb${stamp}@example.com`, password: "OrgB@123456" } });
+  const ownerBAccept = await call("POST", `/api/user/invite/${inviteToken(orgB)}`, { body: { password: "OrgB@123456" } });
+  const tokenB = ownerBAccept.json?.token;
+  check("P2: the owner can't sign in until they accept; accepting chooses the password and signs in", ownerBNoPw.status === 401 && ownerBAccept.status === 200 && !!tokenB, `${ownerBNoPw.status}/${ownerBAccept.status}`);
 
   const productB = await mustCreate("P2: org B creates a product", "POST", "/api/product/create", {
     token: tokenB,
@@ -1209,15 +1207,11 @@ const run = async () => {
     token: companyToken3,
     body: { name: "Support Staff", email: staffEmail, permissions: ["licenses", "reports"] },
   });
-  check("Staff: owner creates a staff member with a one-time password", staffNew.status === 201 && !!staffNew.json?.temporaryPassword, `got ${staffNew.status}: ${JSON.stringify(staffNew.json).slice(0, 120)}`);
+  check("Staff: owner adds a staff member, who gets an invitation", staffNew.status === 201 && !!inviteToken(staffNew) && !staffNew.json?.temporaryPassword, `got ${staffNew.status}: ${JSON.stringify(staffNew.json).slice(0, 120)}`);
   const staffId = staffNew.json?.staff?._id;
-  const staffLogin = await call("POST", "/api/user/login", { body: { email: staffEmail, password: staffNew.json?.temporaryPassword } });
-  const staffPwChange = await call("POST", "/api/user/change-password", {
-    token: staffLogin.json?.token,
-    body: { currentPassword: staffNew.json?.temporaryPassword, newPassword: "Staff@12345", confirmPassword: "Staff@12345" },
-  });
-  check("Staff: changes their own password at first login", staffPwChange.status === 200 && !!staffPwChange.json?.token, `got ${staffLogin.status}/${staffPwChange.status}`);
-  const staffToken = staffPwChange.json?.token;
+  const staffAccept = await call("POST", `/api/user/invite/${inviteToken(staffNew)}`, { body: { password: "Helpdesk#2026" } });
+  check("Staff: chooses their own password from the invitation", staffAccept.status === 200 && !!staffAccept.json?.token, `got ${staffAccept.status}: ${staffAccept.json?.message}`);
+  const staffToken = staffAccept.json?.token;
 
   const staffMe = await call("GET", "/api/user/me", { token: staffToken });
   check("Staff: profile endpoints run as the staff member", staffMe.json?.user?.email === staffEmail && staffMe.json?.user?.role === "staff", JSON.stringify(staffMe.json?.user || {}).slice(0, 100));
@@ -1738,9 +1732,10 @@ const run = async () => {
   const ownerTok = companyToken3;
   const newCustEmail = `added${stamp}@example.com`;
   const added = await call("POST", "/api/auth/register", { token: ownerTok, body: { name: "Added Customer", email: newCustEmail, role: "customer", stateCode: "27" } });
-  check("Users: organization adds a customer without typing a password (temporary one returned once)", added.status === 201 && typeof added.json?.temporaryPassword === "string" && added.json.temporaryPassword.length >= 12 && added.json?.user?.mustChangePassword === true, `got ${added.status}: ${JSON.stringify(added.json).slice(0, 160)}`);
-  const addedLogin = await call("POST", "/api/user/login", { body: { email: newCustEmail, password: added.json?.temporaryPassword, tenant: "default" } });
-  check("Users: the temporary password signs in and must be changed", addedLogin.status === 200 && addedLogin.json?.user?.mustChangePassword === true, `got ${addedLogin.status}`);
+  check("Users: organization adds a customer without typing a password (an invitation is sent)", added.status === 201 && !!inviteToken(added) && !added.json?.temporaryPassword && !!added.json?.invite?.expiresAt, `got ${added.status}: ${JSON.stringify(added.json).slice(0, 160)}`);
+  const addedAccept = await call("POST", `/api/user/invite/${inviteToken(added)}`, { body: { password: "Ledger#2026x" } });
+  const addedLogin = await call("POST", "/api/user/login", { body: { email: newCustEmail, password: "Ledger#2026x", tenant: "default" } });
+  check("Users: the customer chooses a password from the invitation and signs in with it", addedAccept.status === 200 && addedLogin.status === 200 && addedLogin.json?.user?.mustChangePassword !== true, `${addedAccept.status}/${addedLogin.status}`);
   const anonNoPw = await call("POST", "/api/auth/register", { body: { name: "No Password", email: `nopw${stamp}@example.com` } });
   check("Users: self sign-up still needs a password (400)", anonNoPw.status === 400, `got ${anonNoPw.status}`);
 
@@ -1757,7 +1752,7 @@ const run = async () => {
   const freshImpact = await call("GET", `/api/user/deactivation-impact/${addedId}`, { token: ownerTok });
   check("Users: an account with no history may be deleted permanently", freshImpact.status === 200 && freshImpact.json?.canDelete === true, JSON.stringify(freshImpact.json).slice(0, 160));
   const delFresh = await call("DELETE", `/api/user/${addedId}`, { token: ownerTok });
-  const goneLogin = await call("POST", "/api/user/login", { body: { email: newCustEmail, password: added.json?.temporaryPassword, tenant: "default" } });
+  const goneLogin = await call("POST", "/api/user/login", { body: { email: newCustEmail, password: "Ledger#2026x", tenant: "default" } });
   check("Users: permanent delete removes the account", delFresh.status === 200 && goneLogin.status === 401, `${delFresh.status} / ${goneLogin.status}`);
   const delBadId = await call("DELETE", "/api/user/not-an-id", { token: ownerTok });
   check("Users: delete with a malformed id -> 400", delBadId.status === 400, `got ${delBadId.status}`);
@@ -1886,6 +1881,543 @@ const run = async () => {
     const widget = await fetch(`${BASE}/api/public/pricing-widget.js`, { headers: { Origin: "https://some-product-site.example" } });
     const widgetText = await widget.text();
     check("Pricing: the drop-in widget script is served to any website", widget.status === 200 && /javascript/.test(widget.headers.get("content-type") || "") && widget.headers.get("access-control-allow-origin") === "*" && widgetText.includes("data-licentic-pricing"), `${widget.status} ${widget.headers.get("content-type")}`);
+  }
+
+  // ---------------------------------------------------------------- COMMISSIONS: partners earn on their customers' payments
+  {
+    const orgTok = companyToken3;
+    const distTok = (await call("POST", "/api/user/login", { body: { email: distEmail, password: SEED_PW } })).json?.token;
+    const cpTok = (await call("POST", "/api/user/login", { body: { email: cpEmail, password: SEED_PW } })).json?.token;
+    const cmCustEmail = `cmcust${stamp}@example.com`;
+    await call("POST", "/api/user/register", { token: orgTok, body: { name: "Commission Customer", email: cmCustEmail, password: "Cust@12345", role: "customer" } });
+    const custTok = (await call("POST", "/api/user/login", { body: { email: cmCustEmail, password: "Cust@12345" } })).json?.token;
+
+    const off = await call("GET", "/api/commissions/me", { token: cpTok });
+    check("Commission: partners see that commissions are off until the organization turns them on", off.status === 200 && off.json?.enabled === false, `${off.status} ${off.json?.enabled}`);
+    const custNo = await call("GET", "/api/commissions/overview", { token: custTok });
+    const cpNo = await call("GET", "/api/commissions/overview", { token: cpTok });
+    const cpNoRates = await call("PUT", "/api/commissions/settings", { token: cpTok, body: { enabled: true } });
+    check("Commission: customers and partners can't open the overview or change rates (403)", custNo.status === 403 && cpNo.status === 403 && cpNoRates.status === 403, `${custNo.status}/${cpNo.status}/${cpNoRates.status}`);
+    const custMe = await call("GET", "/api/commissions/me", { token: custTok });
+    check("Commission: a customer has no earnings page (403)", custMe.status === 403, `got ${custMe.status}`);
+
+    const badRate = await call("PUT", "/api/commissions/settings", { token: orgTok, body: { defaultRates: { distributor: 150 } } });
+    const strangerRate = await call("PUT", "/api/commissions/settings", { token: orgTok, body: { partnerRates: [{ partnerId: custId, rate: 5 }] } });
+    check("Commission: a rate above 100% or for someone who isn't a partner is refused (400)", badRate.status === 400 && strangerRate.status === 400, `${badRate.status}/${strangerRate.status}`);
+    const adminNoOrg = await call("PUT", "/api/commissions/settings", { token: adminToken, body: { enabled: true } });
+    check("Commission: the platform admin must name the organization to change its rates (400)", adminNoOrg.status === 400, `got ${adminNoOrg.status}`);
+
+    const saved = await call("PUT", "/api/commissions/settings", {
+      token: orgTok,
+      body: { enabled: true, defaultRates: { distributor: 5, channel_partner: 10 }, holdDays: 0, tdsRate: 0, partnerRates: [{ partnerId: cpId, productId, rate: 12 }] },
+    });
+    const read = await call("GET", "/api/commissions/settings", { token: orgTok });
+    check(
+      "Commission: the organization sets default, product and partner rates",
+      saved.status === 200 && read.json?.settings?.enabled === true && read.json.settings.defaultRates.channel_partner === 10 && read.json.settings.partnerRates?.[0]?.rate === 12 && (read.json.partners || []).some((p) => String(p.id) === String(cpId)),
+      `${saved.status} ${JSON.stringify(read.json?.settings || saved.json).slice(0, 160)}`
+    );
+
+    // A fresh chain: organization -> distributor -> channel partner -> customer buys on the product site
+    const toDist = await call("POST", "/api/license/allocate", { token: orgTok, body: { licenseId: rootId, newOwnerId: distId, units: 4, billingPeriod: "yearly" } });
+    const distPool = toDist.json?.allocatedLicense?._id;
+    const toCp = await call("POST", "/api/license/allocate", { token: distTok, body: { licenseId: distPool, newOwnerId: cpId, units: 3, billingPeriod: "yearly" } });
+    const cpPool = toCp.json?.allocatedLicense?._id;
+    const entriesTotal = async () => (await call("GET", "/api/commissions/entries?limit=1", { token: orgTok })).json?.pagination?.total ?? -1;
+
+    const cmEmail = `cmbuyer${stamp}@example.com`;
+    const cmOrder = `order_cm_${stamp}`;
+    const cmBuy = await call("POST", "/api/lms/purchase-license", {
+      body: { name: "Commission Buyer", email: cmEmail, licenseId: cpPool, billingCycle: "yearly", orderId: cmOrder, amount: 1180, currency: "INR" },
+    });
+    const cmPay = { id: `pay_cm_${stamp}`, order_id: cmOrder, status: "captured", amount: 118000 };
+    const cmPaid = await webhook("payment.captured", cmPay);
+    await webhook("payment.captured", cmPay); // Razorpay retries: must not pay twice
+    const lines = (await call("GET", `/api/commissions/entries?limit=50&kind=sale`, { token: orgTok })).json?.entries || [];
+    const cpLine = lines.find((e) => String(e.partner?.id) === String(cpId) && e.customer?.email === cmEmail);
+    const distLine = lines.find((e) => String(e.partner?.id) === String(distId) && e.customer?.email === cmEmail);
+    check(
+      "Commission: a customer payment earns the channel partner and the distributor above them, on the pre-GST amount",
+      toCp.status === 201 && cmBuy.status === 201 && cmPaid.status === 200 && cpLine?.baseAmount === 1000 && cpLine.rate === 12 && cpLine.rateSource === "partner+product" && cpLine.amount === 120 && distLine?.rate === 5 && distLine.amount === 50,
+      `${toCp.status}/${cmBuy.status}/${cmPaid.status} cp=${JSON.stringify(cpLine || {}).slice(0, 120)} dist=${distLine?.amount}`
+    );
+    check("Commission: a replayed payment webhook doesn't earn twice", lines.filter((e) => e.customer?.email === cmEmail).length === 2, `lines=${lines.filter((e) => e.customer?.email === cmEmail).length}`);
+
+    const beforeDirect = await entriesTotal();
+    const dOrder = `order_cmd_${stamp}`;
+    await call("POST", "/api/lms/purchase-license", { body: { name: "Direct Buyer", email: `cmdirect${stamp}@example.com`, licenseId: rootId, billingCycle: "yearly", orderId: dOrder, amount: 118, currency: "INR" } });
+    const dPaid = await webhook("payment.captured", { id: `pay_cmd_${stamp}`, order_id: dOrder, status: "captured", amount: 11800 });
+    check("Commission: a sale straight from the organization's own pool earns no one", dPaid.status === 200 && (await entriesTotal()) === beforeDirect, `${dPaid.status} ${beforeDirect}`);
+
+    const ov = await call("GET", "/api/commissions/overview", { token: orgTok });
+    const cpRow = (ov.json?.partners || []).find((r) => String(r.partner.id) === String(cpId));
+    check(
+      "Commission: the overview shows what each partner earned and what's ready to pay",
+      ov.status === 200 && ov.json?.scope === "organization" && cpRow?.payable >= 120 && ov.json.totals.payable >= 170 && (ov.json.monthly || []).length >= 1,
+      `${ov.status} cp=${JSON.stringify(cpRow || {}).slice(0, 160)}`
+    );
+    const cpMe = await call("GET", "/api/commissions/me", { token: cpTok });
+    check(
+      "Commission: the channel partner sees their earnings and rate, without other partners' data",
+      cpMe.status === 200 && cpMe.json?.enabled === true && cpMe.json.totals.payable >= 120 && (cpMe.json.rates || []).some((r) => String(r.productId) === String(productId) && r.rate === 12) && cpMe.json.recent?.[0]?.partner === undefined && cpMe.json.recent?.[0]?.customer?.email === undefined,
+      `${cpMe.status} ${JSON.stringify(cpMe.json?.totals || cpMe.json).slice(0, 160)}`
+    );
+
+    const noRef = await call("POST", "/api/commissions/payouts", { token: orgTok, body: { partnerId: cpId, reference: "" } });
+    check("Commission: a payout needs the bank / UPI reference (400)", noRef.status === 400, `got ${noRef.status}`);
+    const cpPayable = cpMe.json?.totals?.payable;
+    const payout = await call("POST", "/api/commissions/payouts", { token: orgTok, body: { partnerId: cpId, reference: `UTR${stamp}`, method: "upi" } });
+    const payoutAgain = await call("POST", "/api/commissions/payouts", { token: orgTok, body: { partnerId: cpId, reference: `UTR${stamp}b` } });
+    const cpAfterPay = (await call("GET", "/api/commissions/me", { token: cpTok })).json;
+    check(
+      "Commission: recording a payout marks everything ready as paid; paying again finds nothing (400)",
+      payout.status === 201 && payout.json?.payout?.net === cpPayable && payoutAgain.status === 400 && cpAfterPay?.totals?.payable === 0 && cpAfterPay.totals.paid >= cpPayable && cpAfterPay.payouts?.[0]?.reference === `UTR${stamp}`,
+      `${payout.status} net=${payout.json?.payout?.net} vs ${cpPayable} again=${payoutAgain.status}`
+    );
+    const custPayout = await call("POST", "/api/commissions/payouts", { token: orgTok, body: { partnerId: custId, reference: "UTR-NOPE" } });
+    check("Commission: paying someone who isn't a partner -> 404", custPayout.status === 404, `got ${custPayout.status}`);
+
+    // Partial refund: half of each partner's commission comes back off
+    const half = await webhook("refund.processed", { id: `rfnd_cmh_${stamp}`, payment_id: cmPay.id, amount: 59000, status: "processed" });
+    await webhook("refund.processed", { id: `rfnd_cmh_${stamp}`, payment_id: cmPay.id, amount: 59000, status: "processed" });
+    const refunds = (await call("GET", "/api/commissions/entries?kind=refund&limit=50", { token: orgTok })).json?.entries || [];
+    const cpBack = refunds.filter((e) => String(e.partner?.id) === String(cpId) && e.customer?.email === cmEmail);
+    const distBack = refunds.filter((e) => String(e.partner?.id) === String(distId) && e.customer?.email === cmEmail);
+    check(
+      "Commission: a partial refund takes back the same share, once (even if the webhook repeats)",
+      half.status === 200 && cpBack.length === 1 && cpBack[0].amount === -60 && distBack.length === 1 && distBack[0].amount === -25,
+      `${half.status} cp=${cpBack.map((e) => e.amount)} dist=${distBack.map((e) => e.amount)}`
+    );
+    const cpOwes = (await call("GET", "/api/commissions/me", { token: cpTok })).json?.totals;
+    check("Commission: a refund after payout is owed back from the partner's next payout", cpOwes?.payable === -60 && cpOwes.net === 60, JSON.stringify(cpOwes || {}));
+
+    // Full refund: unpaid earnings are cancelled; paid ones become a deduction
+    const full = await webhook("refund.processed", { id: `rfnd_cmf_${stamp}`, payment_id: cmPay.id, amount: 118000, status: "processed" });
+    const distAll = (await call("GET", `/api/commissions/entries?partnerId=${distId}&limit=50`, { token: orgTok })).json?.entries?.filter((e) => e.customer?.email === cmEmail) || [];
+    const cpTot = (await call("GET", "/api/commissions/me", { token: cpTok })).json?.totals;
+    check(
+      "Commission: a full refund cancels the distributor's unpaid earning and leaves the channel partner owing what they were paid",
+      full.status === 200 && distAll.length >= 1 && distAll.every((e) => e.stage === "reversed") && cpTot?.net === 0 && cpTot.payable === -120,
+      `${full.status} dist=${distAll.map((e) => e.stage)} cp=${JSON.stringify(cpTot || {})}`
+    );
+
+    const adminOv = await call("GET", "/api/commissions/overview", { token: adminToken });
+    check(
+      "Commission: the platform admin sees partner earnings across organizations",
+      adminOv.status === 200 && adminOv.json?.scope === "platform" && (adminOv.json.partners || []).some((r) => String(r.partner.id) === String(cpId)) && (adminOv.json.organizations || []).length >= 1,
+      `${adminOv.status} ${adminOv.json?.scope}`
+    );
+    const csv = await call("GET", "/api/commissions/entries?format=csv", { token: orgTok });
+    const cpCsv = await call("GET", "/api/commissions/me?format=csv", { token: cpTok });
+    check("Commission: earnings export to CSV (organization and partner)", csv.status === 200 && String(csv.text).includes("Commission") && String(csv.text).includes(cmEmail) && cpCsv.status === 200 && !String(cpCsv.text).includes(cmEmail), `${csv.status}/${cpCsv.status}`);
+    const payouts = await call("GET", `/api/commissions/payouts?partnerId=${cpId}`, { token: orgTok });
+    check("Commission: payout history lists who was paid, how and by whom", payouts.status === 200 && payouts.json?.payouts?.[0]?.reference === `UTR${stamp}` && !!payouts.json.payouts[0].recordedBy, `${payouts.status}`);
+    const cpActivity = await call("GET", "/api/activity?category=commission.", { token: cpTok });
+    check("Commission: the partner's activity log shows their earnings and payouts", cpActivity.status === 200 && (cpActivity.json?.entries || []).some((e) => e.action === "commission.payout_recorded") && (cpActivity.json.entries || []).some((e) => e.action === "commission.accrued"), (cpActivity.json?.entries || []).map((e) => e.action).join(","));
+    const recalc = await call("POST", "/api/commissions/recalculate", { token: orgTok, body: {} });
+    const recalcAgain = await call("POST", "/api/commissions/recalculate", { token: orgTok, body: {} });
+    check("Commission: re-checking past payments fills gaps once, never twice", recalc.status === 200 && recalc.json?.checked >= 1 && recalcAgain.status === 200 && recalcAgain.json?.created === 0, `${JSON.stringify(recalc.json).slice(0, 80)} then ${JSON.stringify(recalcAgain.json).slice(0, 80)}`);
+  }
+
+  // ---------------------------------------------------------------- PRICE CHECK: product sites that make their own Razorpay orders
+  {
+    const orgTok = companyToken3;
+    const code = (await call("GET", `/api/product/${productId}`, { token: orgTok })).json?.product?.productId;
+    const pricing = await fetch(`${BASE}/api/public/pricing/${encodeURIComponent(code)}`).then((r) => r.json());
+    const plan = (pricing.plans || []).find((p) => p.licenseId && p.available && p.cycles?.yearly?.total > 0);
+    const yearly = plan?.cycles?.yearly;
+
+    const okOrder = `order_pc_ok_${stamp}`;
+    const okBuy = await call("POST", "/api/lms/purchase-license", {
+      body: { name: "Right Price", email: `pcok${stamp}@example.com`, licenseId: plan?.licenseId, billingCycle: "yearly", orderId: okOrder, amount: yearly?.total, currency: "INR" },
+    });
+    const okPaid = await webhook("payment.captured", { id: `pay_pc_ok_${stamp}`, order_id: okOrder, status: "captured", amount: Math.round((yearly?.total || 0) * 100) });
+    const okTx = (await call("GET", `/api/payment/transaction/${okBuy.json?.data?.transactionId}`, { token: orgTok })).json;
+    check(
+      "Price check: a product-site purchase at the right price is invoiced on its pre-GST value",
+      okBuy.status === 201 && okPaid.status === 200 && !!okPaid.json?.licenseId && okTx?.subtotal === yearly?.subtotal && Math.abs(okTx.subtotal + okTx.gstAmount - yearly.total) < 0.01 && Math.abs(okTx.tax.cgst + okTx.tax.sgst + okTx.tax.igst - okTx.gstAmount) < 0.01 && okTx.gstAmount > 0,
+      `${okBuy.status}/${okPaid.status} subtotal=${okTx?.subtotal} vs ${yearly?.subtotal} gst=${okTx?.gstAmount} ${JSON.stringify(okTx?.tax || {}).slice(0, 80)}`
+    );
+
+    const badOrder = `order_pc_bad_${stamp}`;
+    const badBuy = await call("POST", "/api/lms/purchase-license", {
+      body: { name: "Cheap Price", email: `pcbad${stamp}@example.com`, licenseId: plan?.licenseId, billingCycle: "yearly", orderId: badOrder, amount: 118, currency: "INR" },
+    });
+    const mismatch = await call("GET", "/api/activity?category=purchase.price_mismatch", { token: orgTok });
+    check(
+      "Price check: a product site charging a different price is recorded for the organization (warn mode)",
+      badBuy.status === 201 && (mismatch.json?.entries || []).some((e) => e.meta?.charged === 118 && e.meta?.expected === yearly?.total),
+      `${badBuy.status} ${JSON.stringify((mismatch.json?.entries || [])[0]?.meta || {}).slice(0, 120)}`
+    );
+    const badPaid = await webhook("payment.captured", { id: `pay_pc_bad_${stamp}`, order_id: badOrder, status: "captured", amount: 11800 });
+    const badTx = (await call("GET", `/api/payment/transaction/${badBuy.json?.data?.transactionId}`, { token: orgTok })).json;
+    check("Price check: the invoice still splits what was actually paid into value + GST", !!badPaid.json?.licenseId && badTx?.subtotal === 100 && badTx?.gstAmount === 18, `${badPaid.status} ${badTx?.subtotal}/${badTx?.gstAmount}`);
+
+    const underOrder = `order_pc_under_${stamp}`;
+    const underBuy = await call("POST", "/api/lms/purchase-license", {
+      body: { name: "Under Paid", email: `pcunder${stamp}@example.com`, licenseId: plan?.licenseId, billingCycle: "yearly", orderId: underOrder, amount: yearly?.total, currency: "INR" },
+    });
+    const underPaid = await webhook("payment.captured", { id: `pay_pc_under_${stamp}`, order_id: underOrder, status: "captured", amount: 100 });
+
+    // Hosted checkout: the page reads the plan, then Licentic itself creates the order at the real price
+    const page = await fetch(`${BASE}/api/public/checkout/${plan?.licenseId}`).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
+    check(
+      "Checkout: the hosted checkout page gets the plan with the same prices websites show",
+      page.status === 200 && page.json?.plan?.cycles?.yearly?.total === yearly?.total && page.json.product?.code === code && (page.json.plan.checkoutUrl === null || page.json.plan.checkoutUrl.endsWith(`/buy/${plan?.licenseId}`)),
+      `${page.status} ${page.json?.plan?.cycles?.yearly?.total} vs ${yearly?.total}`
+    );
+    const notPool = await fetch(`${BASE}/api/public/checkout/${custLicId}`);
+    const junk = await fetch(`${BASE}/api/public/checkout/not-an-id`);
+    check("Checkout: a customer's own license or a bad link isn't sold (404)", notPool.status === 404 && junk.status === 404, `${notPool.status}/${junk.status}`);
+    const hcEmail = `hosted${stamp}@example.com`;
+    const hcStart = await call("POST", "/api/lms/purchase-license", { body: { name: "Hosted Buyer", email: hcEmail, licenseId: plan?.licenseId, billingCycle: "yearly", password: "Hosted@12345" } });
+    const hcOrder = await call("POST", "/api/payment/create-order", { body: { userId: hcStart.json?.data?.userId, licenseId: plan?.licenseId, billingCycle: "yearly" } });
+    const hcPaid = await webhook("payment.captured", { id: `pay_hosted_${stamp}`, order_id: hcOrder.json?.orderId, status: "captured", amount: hcOrder.json?.amountInPaise });
+    const hcLogin = await call("POST", "/api/user/login", { body: { email: hcEmail, password: "Hosted@12345" } });
+    check(
+      "Checkout: Licentic creates the order at the plan's price, the payment issues the license, the buyer can sign in",
+      hcStart.status === 201 && hcOrder.status === 200 && hcOrder.json?.amountInPaise === Math.round(yearly.total * 100) && !!hcPaid.json?.licenseId && hcLogin.status === 200,
+      `${hcStart.status}/${hcOrder.status} paise=${hcOrder.json?.amountInPaise} vs ${Math.round((yearly?.total || 0) * 100)} lic=${!!hcPaid.json?.licenseId} login=${hcLogin.status}`
+    );
+    const sys = await call("GET", "/api/admin/system-status", { token: adminToken });
+    check(
+      "Security: a payment lower than the order issues no license and is flagged for refund",
+      underBuy.status === 201 && underPaid.status === 200 && !underPaid.json?.licenseId && /lower/.test(underPaid.json?.message || "") && (sys.json?.paidNotFulfilled?.transactions || []).some((t) => t.orderId === underOrder),
+      `${underPaid.status} ${underPaid.json?.message}`
+    );
+  }
+
+  // ---------------------------------------------------------------- STOCK REQUESTS: partners ask their upline for more licenses
+  {
+    const orgTok = companyToken3;
+    const distTok = (await call("POST", "/api/user/login", { body: { email: distEmail, password: SEED_PW } })).json?.token;
+    const cpTok = (await call("POST", "/api/user/login", { body: { email: cpEmail, password: SEED_PW } })).json?.token;
+    const root = (await call("GET", `/api/license/${rootId}`, { token: orgTok })).json?.license;
+    const planId = String(root?.licenseTypeId?._id || root?.licenseTypeId || "");
+
+    const opts = await call("GET", "/api/stock-requests/options", { token: cpTok });
+    check("Stock: a channel partner without a distributor asks the organization", opts.status === 200 && opts.json?.approver?.role === "company" && (opts.json.plans || []).some((p) => String(p.id) === planId), `${opts.status} ${opts.json?.approver?.role}`);
+    const ask = await call("POST", "/api/stock-requests", { token: cpTok, body: { licenseTypeId: planId, units: 2, billingPeriod: "yearly", note: "Two new customers next week" } });
+    const askAgain = await call("POST", "/api/stock-requests", { token: cpTok, body: { licenseTypeId: planId, units: 5 } });
+    const badUnits = await call("POST", "/api/stock-requests", { token: cpTok, body: { licenseTypeId: planId, units: 0 } });
+    const custAsk = await call("POST", "/api/stock-requests", { token: orgTok, body: { licenseTypeId: planId, units: 1 } });
+    check(
+      "Stock: a partner sends a request; a second open one for the same plan, 0 units, or a non-partner are refused",
+      ask.status === 201 && ask.json?.request?.status === "pending" && askAgain.status === 409 && badUnits.status === 400 && custAsk.status === 403,
+      `${ask.status}/${askAgain.status}/${badUnits.status}/${custAsk.status}`
+    );
+    const reqId = ask.json?.request?.id;
+    const inbox = await call("GET", "/api/stock-requests?box=incoming&status=pending", { token: orgTok });
+    const mine = (inbox.json?.requests || []).find((r) => r.id === reqId);
+    const count = await call("GET", "/api/stock-requests/count", { token: orgTok });
+    const distInbox = await call("GET", "/api/stock-requests?box=incoming", { token: distTok });
+    check(
+      "Stock: the organization sees the request with the pools that can fill it; the distributor doesn't",
+      !!mine && mine.requester?.role === "channel_partner" && (mine.pools || []).some((p) => String(p.id) === String(rootId)) && count.json?.count >= 1 && !(distInbox.json?.requests || []).some((r) => r.id === reqId),
+      `${inbox.status} pools=${mine?.pools?.length} count=${count.json?.count}`
+    );
+
+    const dPool = (await call("POST", "/api/license/allocate", { token: orgTok, body: { licenseId: rootId, newOwnerId: distId, units: 2, billingPeriod: "yearly" } })).json?.allocatedLicense?._id;
+    const wrongFill = await call("POST", "/api/license/allocate", { token: distTok, body: { licenseId: dPool, newOwnerId: cpId, units: 2, billingPeriod: "yearly", stockRequestId: reqId } });
+    const dPoolAfter = (await call("GET", `/api/license/${dPool}`, { token: orgTok })).json?.license;
+    check("Stock: someone else can't fill the request, and their allocation is rolled back (403)", wrongFill.status === 403 && dPoolAfter?.remainingUnits === 2, `${wrongFill.status} remaining=${dPoolAfter?.remainingUnits}`);
+
+    const fill = await call("POST", "/api/license/allocate", { token: orgTok, body: { licenseId: rootId, newOwnerId: cpId, units: 2, billingPeriod: "yearly", stockRequestId: reqId } });
+    const fillAgain = await call("POST", "/api/license/allocate", { token: orgTok, body: { licenseId: rootId, newOwnerId: cpId, units: 2, billingPeriod: "yearly", stockRequestId: reqId } });
+    const cpMine = (await call("GET", "/api/stock-requests?box=mine", { token: cpTok })).json?.requests || [];
+    const done = cpMine.find((r) => r.id === reqId);
+    check(
+      "Stock: the organization fills it with one allocation; the partner sees it fulfilled; it can't be filled twice",
+      fill.status === 201 && done?.status === "fulfilled" && done.unitsGiven === 2 && String(done.allocationLicenseId) === String(fill.json?.allocatedLicense?._id) && fillAgain.status === 409,
+      `${fill.status} ${done?.status} again=${fillAgain.status}`
+    );
+
+    // A channel partner under a distributor asks the distributor
+    const cp2Email = `stockcp${stamp}@example.com`;
+    await call("POST", "/api/user/register", { token: distTok, body: { name: "Stock CP", email: cp2Email, password: "StockCp@123", role: "channel_partner" } });
+    const cp2Tok = (await call("POST", "/api/user/login", { body: { email: cp2Email, password: "StockCp@123" } })).json?.token;
+    const ask2 = await call("POST", "/api/stock-requests", { token: cp2Tok, body: { licenseTypeId: planId, units: 3 } });
+    const distSees = (await call("GET", "/api/stock-requests?box=incoming", { token: distTok })).json?.requests || [];
+    const orgSees = (await call("GET", "/api/stock-requests?box=incoming", { token: orgTok })).json?.requests || [];
+    check(
+      "Stock: a channel partner under a distributor asks that distributor, not the organization",
+      ask2.status === 201 && ask2.json?.request?.approver?.role === "distributor" && distSees.some((r) => r.id === ask2.json.request.id) && !orgSees.some((r) => r.id === ask2.json.request.id),
+      `${ask2.status} ${ask2.json?.request?.approver?.role}`
+    );
+    const noReason = await call("POST", `/api/stock-requests/${ask2.json?.request?.id}/reject`, { token: distTok, body: { reason: "" } });
+    const orgReject = await call("POST", `/api/stock-requests/${ask2.json?.request?.id}/reject`, { token: orgTok, body: { reason: "Not ours" } });
+    const reject = await call("POST", `/api/stock-requests/${ask2.json?.request?.id}/reject`, { token: distTok, body: { reason: "Use your remaining stock first" } });
+    const cp2Mine = (await call("GET", "/api/stock-requests?box=mine", { token: cp2Tok })).json?.requests || [];
+    check(
+      "Stock: the distributor declines with a reason the partner can read; others can't answer it",
+      noReason.status === 400 && orgReject.status === 403 && reject.status === 200 && cp2Mine[0]?.status === "rejected" && cp2Mine[0]?.rejectionReason === "Use your remaining stock first",
+      `${noReason.status}/${orgReject.status}/${reject.status} ${cp2Mine[0]?.status}`
+    );
+    const ask3 = await call("POST", "/api/stock-requests", { token: cp2Tok, body: { licenseTypeId: planId, units: 1 } });
+    const otherCancel = await call("POST", `/api/stock-requests/${ask3.json?.request?.id}/cancel`, { token: cpTok });
+    const cancel = await call("POST", `/api/stock-requests/${ask3.json?.request?.id}/cancel`, { token: cp2Tok });
+    check("Stock: only the partner who asked can cancel their request", otherCancel.status === 403 && cancel.status === 200 && cancel.json?.status === "cancelled", `${otherCancel.status}/${cancel.status}`);
+    const cpAct = await call("GET", "/api/activity?category=stock_request.", { token: cpTok });
+    check("Stock: requests show in the partner's activity log", (cpAct.json?.entries || []).some((e) => e.action === "stock_request.fulfil") && (cpAct.json.entries || []).some((e) => e.action === "stock_request.create"), (cpAct.json?.entries || []).map((e) => e.action).join(","));
+  }
+
+  // ---------------------------------------------------------------- TWO-FACTOR BACKUP CODES
+  {
+    const { totpCode } = await import("../utils/totp.js");
+    const bcEmail = `backup${stamp}@example.com`;
+    await call("POST", "/api/user/register", { token: companyToken3, body: { name: "Backup Codes", email: bcEmail, password: "Backup@12345", role: "distributor" } });
+    const tok = (await call("POST", "/api/user/login", { body: { email: bcEmail, password: "Backup@12345" } })).json?.token;
+    const setup = await call("POST", "/api/user/mfa/setup", { token: tok });
+    const on = await call("POST", "/api/user/mfa/enable", { token: tok, body: { code: totpCode(setup.json?.secret) } });
+    const codes = on.json?.backupCodes || [];
+    check("2FA: turning it on gives 10 one-time backup codes", on.status === 200 && codes.length === 10 && new Set(codes).size === 10 && codes.every((c) => /^[0-9a-f]{5}-[0-9a-f]{5}$/.test(c)), `${on.status} n=${codes.length}`);
+    const me = await call("GET", "/api/user/me", { token: tok });
+    const meUser = me.json?.user || me.json?.data?.user || {};
+    check("2FA: backup codes (or their hashes) are never sent back with the account", me.status === 200 && !("mfaBackupCodes" in meUser) && !JSON.stringify(me.json || {}).includes(codes[0]) && !/"hash"/.test(JSON.stringify(me.json || {})), Object.keys(meUser).join(","));
+
+    const step = async () => (await call("POST", "/api/user/login", { body: { email: bcEmail, password: "Backup@12345" } })).json?.mfaToken;
+    const viaBackup = await call("POST", "/api/user/login/mfa", { body: { mfaToken: await step(), code: codes[0].toUpperCase() } });
+    const reuse = await call("POST", "/api/user/login/mfa", { body: { mfaToken: await step(), code: codes[0] } });
+    check(
+      "2FA: a backup code signs in once (any case), then it's used up",
+      viaBackup.status === 200 && !!viaBackup.json?.token && viaBackup.json?.backupCodesLeft === 9 && reuse.status === 401,
+      `${viaBackup.status} left=${viaBackup.json?.backupCodesLeft} reuse=${reuse.status}`
+    );
+    const status = await call("GET", "/api/user/mfa/backup-codes", { token: viaBackup.json?.token });
+    check("2FA: the security page can show how many backup codes are left", status.status === 200 && status.json?.remaining === 9 && status.json?.total === 10, JSON.stringify(status.json).slice(0, 100));
+
+    const regenBad = await call("POST", "/api/user/mfa/backup-codes", { token: viaBackup.json?.token, body: { code: "000000" } });
+    const regen = await call("POST", "/api/user/mfa/backup-codes", { token: viaBackup.json?.token, body: { code: totpCode(setup.json?.secret) } });
+    const oldCode = await call("POST", "/api/user/login/mfa", { body: { mfaToken: await step(), code: codes[1] } });
+    check(
+      "2FA: new backup codes need a current app code, and replace the old ones",
+      regenBad.status === 401 && regen.status === 200 && regen.json?.backupCodes?.length === 10 && oldCode.status === 401,
+      `${regenBad.status}/${regen.status}/${oldCode.status}`
+    );
+    const off = await call("POST", "/api/user/mfa/disable", { token: viaBackup.json?.token, body: { password: "Backup@12345", code: regen.json?.backupCodes?.[0] } });
+    const plain = await call("POST", "/api/user/login", { body: { email: bcEmail, password: "Backup@12345" } });
+    check("2FA: someone who lost their phone can turn two-factor off with a backup code", off.status === 200 && !!plain.json?.token && !plain.json?.mfaRequired, `${off.status} ${plain.status}`);
+    const act = await call("GET", `/api/activity?category=auth.mfa`, { token: plain.json?.token });
+    check("2FA: using and renewing backup codes is in the activity log", (act.json?.entries || []).some((e) => e.action === "auth.mfa_backup_used") && (act.json.entries || []).some((e) => e.action === "auth.mfa_backup_regenerate"), (act.json?.entries || []).map((e) => e.action).join(","));
+  }
+
+  // ---------------------------------------------------------------- PARTNER WALLET: prepaid credit
+  {
+    const orgTok = companyToken3;
+    const cpTok = (await call("POST", "/api/user/login", { body: { email: cpEmail, password: SEED_PW } })).json?.token;
+    const root = (await call("GET", `/api/license/${rootId}`, { token: orgTok })).json?.license;
+    const planId = String(root?.licenseTypeId?._id || root?.licenseTypeId || "");
+
+    const off = await call("GET", "/api/wallet/me", { token: cpTok });
+    const offTopUp = await call("POST", "/api/wallet/top-up", { token: cpTok, body: { credit: 10000 } });
+    check("Wallet: off by default, partners can't top up until the organization turns it on", off.status === 200 && off.json?.enabled === false && offTopUp.status === 403, `${off.json?.enabled}/${offTopUp.status}`);
+
+    const cpSet = await call("PUT", "/api/wallet/settings", { token: cpTok, body: { enabled: true } });
+    const adminNoOrg = await call("PUT", "/api/wallet/settings", { token: adminToken, body: { enabled: true } });
+    const badDiscount = await call("PUT", "/api/wallet/settings", { token: orgTok, body: { defaultDiscount: { channel_partner: 150 } } });
+    const notPartner = await call("PUT", "/api/wallet/settings", { token: orgTok, body: { partnerIds: [custId] } });
+    check("Wallet: only the organization sets terms, and bad terms are refused", cpSet.status === 403 && adminNoOrg.status === 400 && badDiscount.status === 400 && notPartner.status === 400, `${cpSet.status}/${adminNoOrg.status}/${badDiscount.status}/${notPartner.status}`);
+
+    const on = await call("PUT", "/api/wallet/settings", { token: orgTok, body: { enabled: true, defaultDiscount: { distributor: 40, channel_partner: 50 }, minTopUp: 10000, topUpMultiple: 10000, reversalDays: 3, lowBalance: 1000000000 } });
+    const me = await call("GET", "/api/wallet/me", { token: cpTok });
+    check("Wallet: partners see their discount once it's on", on.status === 200 && me.json?.enabled === true && me.json?.discount === 50 && me.json?.balance === 0, JSON.stringify(me.json).slice(0, 120));
+
+    const low = await call("POST", "/api/wallet/top-up", { token: cpTok, body: { credit: 5000 } });
+    const odd = await call("POST", "/api/wallet/top-up", { token: cpTok, body: { credit: 15000 } });
+    check("Wallet: top-ups follow the minimum and multiples", low.status === 400 && odd.status === 400, `${low.status}/${odd.status}`);
+
+    const topUp = await call("POST", "/api/wallet/top-up", { token: cpTok, body: { credit: 2000000 } });
+    check("Wallet: ₹20,00,000 of credit at 50% off costs ₹10,00,000 + 18% GST", topUp.status === 201 && topUp.json?.amount === 1180000 && topUp.json?.quote?.subtotal === 1000000 && topUp.json?.amountInPaise === 118000000, `${topUp.status} ${topUp.json?.amount}`);
+    const notYet = await call("GET", "/api/wallet/me", { token: cpTok });
+    const payT = { id: `pay_wallet_${stamp}`, order_id: topUp.json?.orderId, status: "captured", amount: 118000000 };
+    check("Wallet: no credit until the payment is confirmed", notYet.json?.balance === 0, `${notYet.json?.balance}`);
+    const paid = await webhook("payment.captured", payT);
+    const again = await webhook("payment.captured", payT);
+    const afterPaid = await call("GET", "/api/wallet/me", { token: cpTok });
+    const tx = (await call("GET", `/api/payment/transaction/${topUp.json?.transactionId}`, { token: cpTok })).json;
+    check(
+      "Wallet: a paid top-up adds the credit once (even if the webhook repeats) and gets a GST invoice on the amount paid",
+      paid.status === 200 && again.status === 200 && afterPaid.json?.balance === 2000000 && /^LIC\//.test(tx?.invoiceNumber || "") && tx?.subtotal === 1000000 && tx?.gstAmount === 180000,
+      `${paid.json?.message}/${again.json?.message} bal=${afterPaid.json?.balance} ${tx?.invoiceNumber}`
+    );
+    const pdf = await call("GET", `/api/payment/invoice/${topUp.json?.transactionId}`, { token: cpTok });
+    check("Wallet: the top-up invoice downloads as a PDF", pdf.status === 200 && String(pdf.text).startsWith("%PDF"), `got ${pdf.status}`);
+
+    const under = await call("POST", "/api/wallet/top-up", { token: cpTok, body: { credit: 10000 } });
+    const underPaid = await webhook("payment.captured", { id: `pay_wallet_under_${stamp}`, order_id: under.json?.orderId, status: "captured", amount: 100 });
+    const stillBal = (await call("GET", "/api/wallet/me", { token: cpTok })).json?.balance;
+    check("Wallet: an underpaid top-up adds no credit", underPaid.status === 200 && /lower/.test(underPaid.json?.message || "") && stillBal === 2000000, `${underPaid.json?.message} ${stillBal}`);
+
+    const catalog = await call("GET", "/api/wallet/catalog", { token: cpTok });
+    const plan = (catalog.json?.plans || []).find((p) => String(p.id) === planId);
+    const yearlyCost = plan?.cost?.yearly;
+    check("Wallet: partners see each plan's cost in credit (list price before GST)", catalog.status === 200 && yearlyCost > 0, `${catalog.status} ${yearlyCost}`);
+
+    const wcEmail = `walletcust${stamp}@example.com`;
+    const wc = await call("POST", "/api/user/register", { token: cpTok, body: { name: "Wallet Customer", email: wcEmail, password: "Wallet@12345", role: "customer" } });
+    const wcId = wc.json?.user?._id || wc.json?.data?.user?._id || wc.json?.userId;
+    const rootBefore = (await call("GET", `/api/license/${rootId}`, { token: orgTok })).json?.license;
+    const badCycle = await call("POST", "/api/wallet/activate", { token: cpTok, body: { customerId: wcId, licenseTypeId: planId, billingCycle: "weekly" } });
+    const act = await call("POST", "/api/wallet/activate", { token: cpTok, body: { customerId: wcId, licenseTypeId: planId, billingCycle: "yearly" } });
+    const custLic = act.json?.allocatedLicense;
+    const afterAct = await call("GET", "/api/wallet/me", { token: cpTok });
+    const rootAfter = (await call("GET", `/api/license/${rootId}`, { token: orgTok })).json?.license;
+    const statement = (await call("GET", "/api/wallet/me/entries", { token: cpTok })).json?.entries || [];
+    const actLine = statement.find((e) => e.type === "activation");
+    check(
+      "Wallet: activating a customer issues the license and takes the list price from the wallet",
+      badCycle.status === 400 && act.status === 201 && custLic?.status === "active" && !!custLic?.licenseKey && afterAct.json?.balance === 2000000 - yearlyCost && actLine?.amount === -yearlyCost && actLine?.customer?.name === "Wallet Customer",
+      `${act.status} ${JSON.stringify(act.json).slice(0, 140)} bal=${afterAct.json?.balance} cost=${yearlyCost}`
+    );
+    check("Wallet: the license unit comes out of the organization's pool", rootAfter?.remainingUnits === rootBefore?.remainingUnits - 1, `${rootBefore?.remainingUnits} -> ${rootAfter?.remainingUnits}`);
+    const pool = (await call("GET", `/api/license/${custLic?.parentLicenseId}`, { token: orgTok })).json?.license;
+    const explore = await call("GET", `/api/reports/licenses/${custLic?._id}`, { token: cpTok });
+    check("Wallet: the customer sits under the partner, who sees them in License Explorer", String(pool?.ownerUserId?._id || pool?.ownerUserId) === String(cpId) && explore.status === 200, `${explore.status}`);
+
+    const renew = await call("POST", "/api/wallet/activate", { token: cpTok, body: { customerId: wcId, licenseTypeId: planId, billingCycle: "yearly" } });
+    const lines = (await call("GET", "/api/wallet/me/entries", { token: cpTok })).json?.entries || [];
+    const renewLine = lines.find((e) => e.type === "renewal");
+    check("Wallet: the same plan for the same customer is a renewal, queued after the current term", renew.status === 201 && renew.json?.status === "queued" && renewLine?.amount === -yearlyCost, `${renew.status} ${renew.json?.status}`);
+
+    const broke = await call("POST", "/api/user/register", { token: orgTok, body: { name: "Broke Partner", email: `broke${stamp}@example.com`, password: "Broke@12345", role: "channel_partner" } });
+    const brokeTok = (await call("POST", "/api/user/login", { body: { email: `broke${stamp}@example.com`, password: "Broke@12345" } })).json?.token;
+    const rootPre = (await call("GET", `/api/license/${rootId}`, { token: orgTok })).json?.license;
+    const empty = await call("POST", "/api/wallet/activate", { token: brokeTok, body: { customerId: wcId, licenseTypeId: planId, billingCycle: "yearly" } });
+    const rootPost = (await call("GET", `/api/license/${rootId}`, { token: orgTok })).json?.license;
+    check("Wallet: without enough credit nothing happens: no license, no stock moved (402)", broke.status === 201 && empty.status === 402 && rootPost?.remainingUnits === rootPre?.remainingUnits, `${empty.status} ${empty.json?.message} ${rootPre?.remainingUnits}->${rootPost?.remainingUnits}`);
+
+    const otherUndo = await call("POST", `/api/wallet/entries/${renewLine?.id}/reverse`, { token: brokeTok });
+    const undo = await call("POST", `/api/wallet/entries/${renewLine?.id}/reverse`, { token: cpTok, body: { reason: "Wrong plan" } });
+    const undoAgain = await call("POST", `/api/wallet/entries/${renewLine?.id}/reverse`, { token: cpTok });
+    const balUndo = (await call("GET", "/api/wallet/me", { token: cpTok })).json?.balance;
+    const revoked = (await call("GET", `/api/license/${renew.json?.allocatedLicense?._id}`, { token: orgTok })).json?.license;
+    check(
+      "Wallet: a partner can undo their activation once: license revoked, credit back; nobody else can",
+      otherUndo.status === 403 && undo.status === 200 && undoAgain.status === 409 && balUndo === 2000000 - yearlyCost && revoked?.status === "revoked",
+      `${otherUndo.status}/${undo.status}/${undoAgain.status} bal=${balUndo} ${revoked?.status}`
+    );
+
+    await call("PUT", "/api/wallet/settings", { token: orgTok, body: { reversalDays: 0 } });
+    const tooLate = await call("POST", `/api/wallet/entries/${actLine?.id}/reverse`, { token: cpTok });
+    const orgUndo = await call("POST", `/api/wallet/entries/${actLine?.id}/reverse`, { token: orgTok });
+    const balOrg = (await call("GET", "/api/wallet/me", { token: cpTok })).json?.balance;
+    check("Wallet: after the allowed days only the organization can undo", tooLate.status === 403 && orgUndo.status === 200 && balOrg === 2000000, `${tooLate.status}/${orgUndo.status} ${balOrg}`);
+
+    const noRef = await call("POST", "/api/wallet/record-payment", { token: orgTok, body: { partnerId: cpId, credit: 100000, reference: "" } });
+    const bank = await call("POST", "/api/wallet/record-payment", { token: orgTok, body: { partnerId: cpId, credit: 100000, reference: `UTRW${stamp}`, method: "bank_transfer" } });
+    const bankTx = (await call("GET", `/api/payment/transaction/${bank.json?.transactionId}`, { token: orgTok })).json;
+    check(
+      "Wallet: the organization records a bank payment; credit and a GST invoice follow",
+      noRef.status === 400 && bank.status === 201 && bank.json?.balance === 2100000 && bank.json?.quote?.subtotal === 50000 && /^LIC\//.test(bank.json?.invoiceNumber || "") && bankTx?.status === "SUCCESS",
+      `${noRef.status}/${bank.status} ${JSON.stringify(bank.json).slice(0, 140)}`
+    );
+    const cpAdjust = await call("POST", "/api/wallet/adjust", { token: cpTok, body: { partnerId: cpId, amount: 999, reason: "Giving myself credit" } });
+    const noReason = await call("POST", "/api/wallet/adjust", { token: orgTok, body: { partnerId: cpId, amount: 100, reason: "" } });
+    const adjust = await call("POST", "/api/wallet/adjust", { token: orgTok, body: { partnerId: cpId, amount: -100000, reason: "Duplicate bank entry" } });
+    check("Wallet: only the organization can correct a balance, and it needs a reason", cpAdjust.status === 403 && noReason.status === 400 && adjust.status === 201 && adjust.json?.balance === 2000000, `${cpAdjust.status}/${noReason.status}/${adjust.status}`);
+
+    const bankRefund = await call("POST", "/api/payment/refund", { token: orgTok, body: { transactionId: bank.json?.transactionId } });
+    check("Wallet: a bank top-up can't be refunded through Razorpay", bankRefund.status === 400, `got ${bankRefund.status}`);
+    const refundT = await webhook("refund.processed", { id: `rfnd_wallet_${stamp}`, payment_id: payT.id, amount: 118000000 / 2, status: "processed" });
+    const balRefund = (await call("GET", "/api/wallet/me", { token: cpTok })).json?.balance;
+    check("Wallet: refunding half a top-up takes back half its credit", refundT.status === 200 && balRefund === 1000000, `${refundT.status} ${balRefund}`);
+
+    const ov = await call("GET", "/api/wallet/overview", { token: orgTok });
+    const cpRow = (ov.json?.partners || []).find((r) => String(r.partner.id) === String(cpId));
+    const adminOv = await call("GET", "/api/wallet/overview", { token: adminToken });
+    check(
+      "Wallet: the overview shows each partner's balance, what they bought and spent; the platform admin sees it too",
+      ov.status === 200 && ov.json?.totals?.balance >= 1000000 && cpRow?.balance === 1000000 && cpRow?.bought === 2100000 && cpRow?.spent === 0 && cpRow?.discount === 50 && adminOv.json?.scope === "platform" && (adminOv.json?.partners || []).some((r) => String(r.partner.id) === String(cpId)),
+      `${ov.status} ${JSON.stringify(cpRow || {}).slice(0, 180)}`
+    );
+    const csv = await call("GET", `/api/wallet/entries?partnerId=${cpId}&format=csv`, { token: orgTok });
+    const cpCsv = await call("GET", "/api/wallet/me/entries?format=csv", { token: cpTok });
+    check("Wallet: statements export to CSV", csv.status === 200 && String(csv.text).includes("Balance after") && cpCsv.status === 200, `${csv.status}/${cpCsv.status}`);
+
+    const toWallet = await call("PUT", "/api/commissions/settings", { token: orgTok, body: { enabled: true, holdDays: 0, tdsRate: 10 } });
+    const wOrder = `order_wm_${stamp}`;
+    const cpPool = (await call("POST", "/api/license/allocate", { token: orgTok, body: { licenseId: rootId, newOwnerId: cpId, units: 1, billingPeriod: "yearly" } })).json?.allocatedLicense?._id;
+    await call("POST", "/api/lms/purchase-license", { body: { name: "Margin Buyer", email: `wmargin${stamp}@example.com`, licenseId: cpPool, billingCycle: "yearly", orderId: wOrder, amount: 11800, currency: "INR" } });
+    await webhook("payment.captured", { id: `pay_wm_${stamp}`, order_id: wOrder, status: "captured", amount: 1180000 });
+    const earned = (await call("GET", "/api/commissions/me", { token: cpTok })).json?.totals;
+    const owed = earned?.payable;
+    const balPre = (await call("GET", "/api/wallet/me", { token: cpTok })).json?.balance;
+    const margin = await call("POST", "/api/commissions/payouts", { token: orgTok, body: { partnerId: cpId, method: "wallet" } });
+    const balPost = (await call("GET", "/api/wallet/me", { token: cpTok })).json?.balance;
+    check(
+      "Wallet: commission can be paid into the wallet (after TDS) instead of to the bank",
+      toWallet.status === 200 && margin.status === 201 && owed > 0 && Math.abs(balPost - balPre - margin.json?.payout?.net) < 0.01,
+      `${margin.status} owed=${owed} net=${margin.json?.payout?.net} ${balPre}->${balPost} ${JSON.stringify(margin.json).slice(0, 100)}`
+    );
+    await call("PUT", "/api/wallet/settings", { token: orgTok, body: { scope: "selected", partnerIds: [] } });
+    const blocked = await call("POST", "/api/wallet/top-up", { token: cpTok, body: { credit: 10000 } });
+    const stillSees = await call("GET", "/api/wallet/me", { token: cpTok });
+    check("Wallet: the organization can limit wallets to chosen partners; a partner left out still sees their balance", blocked.status === 403 && stillSees.json?.enabled === false && stillSees.json?.balance > 0, `${blocked.status} ${stillSees.json?.balance}`);
+    await call("PUT", "/api/wallet/settings", { token: orgTok, body: { enabled: false, scope: "all" } });
+    const act2 = await call("GET", "/api/activity?category=wallet.", { token: cpTok });
+    const names = (act2.json?.entries || []).map((e) => e.action);
+    check("Wallet: top-ups, activations and undos are in the partner's activity log", ["wallet.topup_paid", "wallet.activation", "wallet.reversed"].every((a) => names.includes(a)), names.join(","));
+  }
+
+  // ---------------------------------------------------------------- INVITATIONS: nobody is sent a password
+  {
+    const orgTok = companyToken3;
+    const cpTok = (await call("POST", "/api/user/login", { body: { email: cpEmail, password: SEED_PW } })).json?.token;
+    const email = `invited${stamp}@example.com`;
+    const made = await call("POST", "/api/auth/register", { token: orgTok, body: { name: "Meera Invited", email, role: "customer" } });
+    const tok = inviteToken(made);
+    const info = await call("GET", `/api/user/invite/${tok}`);
+    const junk = await call("GET", "/api/user/invite/not-a-real-invitation-token-123");
+    check("Invite: the link shows who it is for; a wrong link is refused (404)", info.status === 200 && info.json?.email === email && info.json?.name === "Meera Invited" && junk.status === 404, `${info.status}/${junk.status}`);
+
+    const before = await call("POST", "/api/user/login", { body: { email, password: "anything-at-all-1" } });
+    check("Invite: nobody can sign in to an invited account before the link is used", before.status === 401, `got ${before.status}`);
+
+    const weak = [];
+    for (const pw of ["short1", "abcdefghijkl", "password123", "meerainvited9", "1111111111"]) {
+      weak.push((await call("POST", `/api/user/invite/${tok}`, { body: { password: pw } })).status);
+    }
+    check("Invite: weak passwords are refused (too short, no number, common, their own name, one repeated digit)", weak.every((c) => c === 400), weak.join(","));
+
+    const resend = await call("POST", `/api/user/${made.json?.user?._id}/invite`, { token: orgTok });
+    const oldLink = await call("GET", `/api/user/invite/${tok}`);
+    const cpResend = await call("POST", `/api/user/${made.json?.user?._id}/invite`, { token: cpTok });
+    check("Invite: the organization can send a new link, which cancels the old one; an unrelated partner can't (403)", resend.status === 200 && !!inviteToken(resend) && oldLink.status === 404 && cpResend.status === 403, `${resend.status}/${oldLink.status}/${cpResend.status}`);
+
+    const accept = await call("POST", `/api/user/invite/${inviteToken(resend)}`, { body: { password: "Saffron#River42" } });
+    const again = await call("POST", `/api/user/invite/${inviteToken(resend)}`, { body: { password: "Saffron#River43" } });
+    const me = await call("GET", "/api/user/me", { token: accept.json?.token });
+    check("Invite: accepting signs them in; the link works only once", accept.status === 200 && accept.json?.signedIn === true && me.json?.user?.email === email && again.status === 404, `${accept.status}/${again.status}/${me.status}`);
+    const done = await call("POST", `/api/user/${made.json?.user?._id}/invite`, { token: orgTok });
+    check("Invite: once they've chosen a password there's nothing to resend (409)", done.status === 409, `got ${done.status}`);
+
+    // A partner invites a customer and can re-send their own invitation
+    const cpMade = await call("POST", "/api/auth/register", { token: cpTok, body: { name: "Partner Invite", email: `cpinvite${stamp}@example.com`, role: "customer" } });
+    const cpOwn = await call("POST", `/api/user/${cpMade.json?.user?._id}/invite`, { token: cpTok });
+    check("Invite: a partner can re-send an invitation they sent", cpMade.status === 201 && cpOwn.status === 200 && !!inviteToken(cpOwn), `${cpMade.status}/${cpOwn.status}`);
+
+    // Forgot password for someone who never chose one: a new invitation, same answer as always
+    const forgot = await call("POST", "/api/user/forgot-password", { body: { email: `cpinvite${stamp}@example.com` } });
+    const cpLink = await call("GET", `/api/user/invite/${inviteToken(cpOwn)}`);
+    check("Invite: Forgot password for an account that never had a password sends a new invitation", forgot.status === 200 && cpLink.status === 404, `${forgot.status}/${cpLink.status}`);
+
+    // Bought on a product site without choosing a password: invited into the customer portal
+    const buyerEmail = `inviteebuyer${stamp}@example.com`;
+    await call("POST", "/api/lms/purchase-license", { body: { name: "Portal Buyer", email: buyerEmail, licenseId: rootId, billingCycle: "yearly", orderId: `order_inv_${stamp}`, amount: 100, currency: "INR" } });
+    const act = await call("GET", `/api/activity?q=${encodeURIComponent(buyerEmail)}`, { token: orgTok });
+    check("Invite: a buyer who chose no password is invited to the customer portal", (act.json?.entries || []).some((e) => e.action === "user.invite_sent" && e.meta?.reason === "purchase"), (act.json?.entries || []).map((e) => e.action).join(","));
+
+    // A password that merely looks like a hash is still hashed (it used to be stored as typed)
+    const hashLike = "$2b$10$" + "A".repeat(53);
+    const hl = await call("POST", "/api/auth/register", { body: { name: "Hash Lookalike", email: `hashlike${stamp}@example.com`, password: hashLike, tenant: "default" } });
+    const hlLogin = await call("POST", "/api/user/login", { body: { email: `hashlike${stamp}@example.com`, password: hashLike, tenant: "default" } });
+    check("Security: a password that looks like a bcrypt hash is hashed like any other", hl.status === 201 && hlLogin.status === 200, `${hl.status}/${hlLogin.status}`);
+
+    const changeWeak = await call("POST", "/api/user/change-password", { token: accept.json?.token, body: { currentPassword: "Saffron#River42", newPassword: "password123", confirmPassword: "password123" } });
+    check("Password rules: changing to a weak password is refused", changeWeak.status === 400, `got ${changeWeak.status}`);
+    const ownAct = await call("GET", "/api/activity?category=user.", { token: orgTok });
+    const acts = (ownAct.json?.entries || []).map((e) => e.action);
+    check("Invite: sending, re-sending and accepting invitations are in the activity log", ["user.invite_sent", "user.invite_resent", "user.invite_accepted"].every((a) => acts.includes(a)), acts.slice(0, 15).join(","));
   }
 
   // ---------------------------------------------------------------- SUMMARY

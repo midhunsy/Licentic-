@@ -4,6 +4,7 @@ import { generateInvoicePdf } from "../../services/invoice.service.js";
 import logger from "../../config/logger.config.js";
 import { recordAudit } from "../../services/audit.service.js";
 import { razorpay } from "./shared.js";
+import { balanceOf } from "../../services/wallet.service.js";
 
 // ============================================================================
 // RECOVER STUCK PROCESSING TRANSACTIONS (run via cron or admin endpoint)
@@ -77,6 +78,17 @@ export const initiateRefund = async (req, res) => {
       !(transaction.amount > 0)
     ) {
       return res.status(400).json({ message: "Invalid transaction" });
+    }
+
+    if (transaction.transactionType === "WALLET_TOPUP") {
+      const credit = transaction.notes?.wallet?.credit || 0;
+      const balance = await balanceOf(transaction.tenantId, transaction.userId);
+      if (transaction.notes?.wallet?.offline) {
+        return res.status(400).json({ message: "This top-up was paid by bank: refund it by bank and correct the wallet" });
+      }
+      if (balance < credit) {
+        return res.status(400).json({ message: `The partner has already spent this credit (balance ₹${balance}, top-up ₹${credit})` });
+      }
     }
 
     const refund = await razorpay.payments.refund(

@@ -111,6 +111,13 @@ const describeLine = (transaction) => {
   const plan = transaction.licenseId?.licenseTypeId?.name || "Plan";
   const meta = transaction.upgradeMetadata || {};
 
+  if (transaction.transactionType === "WALLET_TOPUP") {
+    const { credit, discount } = transaction.notes?.wallet || {};
+    return {
+      description: `Prepaid partner credit of Rs. ${Number(credit || 0).toLocaleString("en-IN")}${discount ? ` (${discount}% partner discount)` : ""}`,
+      period: "Prepaid",
+    };
+  }
   if (transaction.transactionType === "USER_LIMIT_UPGRADE") {
     return {
       description: `${product} - ${plan}: additional users (${meta.currentUserLimit} to ${meta.newUserLimit})`,

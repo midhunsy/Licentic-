@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import API from "@/api/axiosInstance";
+import InviteLinkNotice from "@/components/InviteLinkNotice";
 
 const errorMessage = (err, fallback) =>
   err.response?.data?.message || err.response?.data?.errors?.[0] || fallback;
@@ -20,7 +21,7 @@ const EMPTY_FORM = { name: "", gstin: "", ownerName: "", ownerEmail: "" };
 export default function AdminConsole() {
   const [orgs, setOrgs] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
-  const [created, setCreated] = useState(null); // { org, owner, temporaryPassword }
+  const [created, setCreated] = useState(null); // { organization, owner, invite }
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState(null);
 
@@ -196,8 +197,7 @@ export default function AdminConsole() {
           {created && (
             <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm space-y-1">
               <p className="font-medium">{created.organization.name} is ready (ID <code>{created.organization.slug}</code>).</p>
-              <p>Owner: {created.owner.email}. Temporary password, shown once (also emailed if email is configured):</p>
-              <code className="block bg-white border rounded px-2 py-1 font-mono">{created.temporaryPassword}</code>
+              <InviteLinkNotice invite={created.invite} email={created.owner.email} />
               <Button size="sm" variant="ghost" onClick={() => setCreated(null)}>Done</Button>
             </div>
           )}

@@ -3,7 +3,7 @@ import {
   Home, Key, Plus, Users, Settings, Menu, X, Building2,
   UserCog, User as UserIcon, LogOut, Network, Share2,
   History, Package, FileType, Clock, Headphones,
-  KeyRound, ScrollText, ShieldCheck, UsersRound, Search, BarChart3, Handshake, Code2, LineChart, Globe2,
+  KeyRound, ScrollText, ShieldCheck, UsersRound, Search, BarChart3, Handshake, Code2, LineChart, Globe2, IndianRupee, PackagePlus, Wallet,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
@@ -42,12 +42,17 @@ const navLinks = [
   { to: "/license-explorer",    label: "License Explorer",    icon: Search,     roles: ["admin","company","distributor","channel_partner"] },
   { to: "/reports",             label: "Reports",             icon: BarChart3,  roles: ["admin","company"] },
   { to: "/partners-overview",   label: "Partners Overview",   icon: Handshake,  roles: ["admin","company"] },
+  { to: "/commissions",         label: "Commissions",         icon: IndianRupee,roles: ["admin","company"] },
+  { to: "/my-earnings",         label: "My Earnings",         icon: IndianRupee,roles: ["distributor","channel_partner"] },
+  { to: "/wallet",              label: "Wallet",              icon: Wallet,     roles: ["distributor","channel_partner"] },
+  { to: "/wallets",             label: "Partner Wallets",     icon: Wallet,     roles: ["admin","company"] },
   { to: "/licenses",            label: "Licenses",            icon: Key,        roles: ["company","distributor","channel_partner"] },
   { to: "/products",            label: "Products",            icon: Package,    roles: ["company"] },
   { to: "/licenseType",         label: "License Types",       icon: FileType,   roles: ["company"] },
   { to: "/create-license",      label: "Create License",      icon: Plus,       roles: ["company"] },
   { to: "/license-allocation",  label: "Allocate License",    icon: Share2,     roles: ["company","distributor","channel_partner"] },
   { to: "/pending-requests",    label: "Pending Requests",    icon: Clock,      roles: ["company"],                                badge: "pending" },
+  { to: "/stock-requests",      label: "Stock Requests",      icon: PackagePlus,roles: ["company","distributor","channel_partner"], badge: "stock" },
   { to: "/user-management",     label: "User Management",     icon: UserCog,    roles: ["company"] },
   { to: "/transactions",        label: "Transaction History", icon: History,    roles: ["company","distributor","channel_partner"] },
   { to: "/hierarchy-view",      label: "Hierarchy View",      icon: Network,    roles: ["company","distributor","channel_partner"] },
@@ -72,6 +77,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
   const [pendingCount,        setPendingCount]        = useState(0);
   const [supportCount,        setSupportCount]        = useState(0);
   const [partnerProgramCount, setPartnerProgramCount] = useState(0);
+  const [stockCount,          setStockCount]          = useState(0);
   const [hoveredIndex,        setHoveredIndex]        = useState(null);
 
   const RoleIcon         = roleIcons[user.role]     || UserIcon;
@@ -130,6 +136,16 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
         });
         setPartnerProgramCount(count);
       } catch (e) { console.error("Error fetching partner program count:", e); }
+    };
+    fn(); const id = setInterval(fn, 60000); return () => clearInterval(id);
+  }, [user]);
+
+  // Stock requests waiting for this person (the organization, or a distributor)
+  useEffect(() => {
+    const fn = async () => {
+      if (user.role !== "company" && user.role !== "distributor" && !staffCan(user, "licenses")) return;
+      try { const r = await API.get("/api/stock-requests/count"); setStockCount(r.data.count || 0); }
+      catch (e) { console.error("Error fetching stock requests count:", e); }
     };
     fn(); const id = setInterval(fn, 60000); return () => clearInterval(id);
   }, [user]);
@@ -223,6 +239,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
               if (link.badge === "pending") badgeCount = pendingCount;
               else if (link.badge === "support") badgeCount = supportCount;
               else if (link.badge === "partner") badgeCount = partnerProgramCount;
+              else if (link.badge === "stock") badgeCount = stockCount;
               const showBadge = link.badge && badgeCount > 0;
               const isHovered = hoveredIndex === index;
 

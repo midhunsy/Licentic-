@@ -84,3 +84,13 @@ test("activity log names changes from the URL (ids and license keys become place
   assert.equal(nameFor("PATCH", "/api/license/:id/enterprise-customize").action, "license.enterprise_customize");
   assert.equal(nameFor("GET", "/api/activity", true).action, "report.export");
 });
+
+test("password rules: length, letters and numbers, not personal, not common", async () => {
+  const { passwordProblems } = await import("../../src/utils/passwordPolicy.js");
+  assert.deepEqual(passwordProblems("Saffron#River42"), []);
+  assert.ok(passwordProblems("short1").some((p) => /10 characters/.test(p)));
+  assert.ok(passwordProblems("abcdefghijkl").some((p) => /letters and numbers/.test(p)));
+  assert.ok(passwordProblems("Password123").some((p) => /common/.test(p)));
+  assert.ok(passwordProblems("meera2026xyz", { email: "meera.shah@example.com" }).some((p) => /name or email/.test(p)));
+  assert.ok(passwordProblems("rajeshkumar99", { name: "Rajesh Kumar" }).some((p) => /name or email/.test(p)));
+});

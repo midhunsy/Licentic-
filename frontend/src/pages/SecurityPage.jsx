@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
 import { toast } from "react-toastify";
-import { ShieldCheck, KeyRound, LogOut, Loader2, FileDown, Trash2 } from "lucide-react";
+import { ShieldCheck, KeyRound, LogOut, Loader2, FileDown, Trash2, Copy, LifeBuoy } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,43 @@ import { downloadFile } from "@/lib/payments";
 const errorMessage = (err, fallback) =>
   err.response?.data?.message || err.response?.data?.errors?.[0] || fallback;
 
+// The new backup codes, shown once: copy or download them before leaving
+function BackupCodes({ codes, email, onDone }) {
+  const text = `Licentic backup codes for ${email || "your account"}\nEach code signs in once. Made ${new Date().toLocaleString("en-IN")}.\n\n${codes.join("\n")}\n`;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(codes.join("\n"));
+      toast.success("Codes copied");
+    } catch {
+      toast.error("Couldn't copy; select the codes and copy them by hand");
+    }
+  };
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "licentic-backup-codes.txt";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <div className="rounded-lg border-2 border-amber-300 bg-amber-50 p-4 space-y-3">
+      <div>
+        <div className="font-semibold text-amber-900">Save your backup codes now</div>
+        <p className="text-sm text-amber-900/80">If you lose your phone, each code signs you in once. They won&apos;t be shown again.</p>
+      </div>
+      <ul className="grid grid-cols-2 gap-2 font-mono text-sm">
+        {codes.map((c) => <li key={c} className="bg-white rounded border px-2 py-1 text-center">{c}</li>)}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={copy}><Copy /> Copy</Button>
+        <Button type="button" variant="outline" size="sm" onClick={download}><FileDown /> Download</Button>
+        <Button type="button" size="sm" onClick={onDone}>I&apos;ve saved them</Button>
+      </div>
+    </div>
+  );
+}
+
 export default function SecurityPage() {
   const navigate = useNavigate();
   const { user, login, token, logout } = useAuth();
@@ -22,12 +59,41 @@ export default function SecurityPage() {
   const [code, setCode] = useState("");
   const [disableForm, setDisableForm] = useState({ password: "", code: "" });
   const [busy, setBusy] = useState(false);
+  const [backupCodes, setBackupCodes] = useState(null); // shown once, right after they're made
+  const [backupStatus, setBackupStatus] = useState(null); // { remaining, total }
+  const [regenCode, setRegenCode] = useState("");
 
   useEffect(() => {
     API.get("/api/auth/me")
       .then(({ data }) => setMfaEnabled(!!data.user?.mfaEnabled))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!mfaEnabled) return;
+    let cancelled = false;
+    API.get("/api/auth/mfa/backup-codes")
+      .then(({ data }) => !cancelled && setBackupStatus(data))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [mfaEnabled, backupCodes]);
+
+  const regenerate = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const { data } = await API.post("/api/auth/mfa/backup-codes", { code: regenCode });
+      setBackupCodes(data.backupCodes);
+      setRegenCode("");
+      toast.success("New backup codes made. The old ones no longer work.");
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not make new codes"));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const startSetup = async () => {
     setBusy(true);
@@ -46,7 +112,8 @@ export default function SecurityPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      await API.post("/api/auth/mfa/enable", { code });
+      const { data } = await API.post("/api/auth/mfa/enable", { code });
+      setBackupCodes(data.backupCodes || null);
       setMfaEnabled(true);
       setSetup(null);
       setCode("");
@@ -143,6 +210,30 @@ export default function SecurityPage() {
             </form>
           )}
 
+          {backupCodes && <BackupCodes codes={backupCodes} email={user?.email} onDone={() => setBackupCodes(null)} />}
+
+          {mfaEnabled && !backupCodes && (
+            <div className="rounded-lg border p-3 space-y-2">
+              <div className="flex items-center gap-2 text-sm font-medium text-gray-800">
+                <LifeBuoy className="h-4 w-4 text-blue-600" /> Backup codes
+                {backupStatus && (
+                  <span className={`text-xs font-normal ${backupStatus.remaining <= 3 ? "text-amber-700" : "text-gray-500"}`}>
+                    {backupStatus.total ? `${backupStatus.remaining} of ${backupStatus.total} left` : "none yet"}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-gray-500">Each one signs you in once if you lose your phone. Making new ones cancels the old ones.</p>
+              <form onSubmit={regenerate} className="flex flex-wrap items-end gap-2">
+                <div className="space-y-1">
+                  <Label htmlFor="mfa-regen-code" className="text-xs">Code from your app</Label>
+                  <Input id="mfa-regen-code" className="w-32" inputMode="numeric" maxLength={6} value={regenCode}
+                    onChange={(e) => setRegenCode(e.target.value.replace(/\D/g, ""))} required />
+                </div>
+                <Button type="submit" variant="outline" disabled={busy || regenCode.length !== 6}>Get new backup codes</Button>
+              </form>
+            </div>
+          )}
+
           {mfaEnabled && (
             <form onSubmit={disableMfa} className="grid sm:grid-cols-3 gap-3 items-end">
               <div className="space-y-1">
@@ -151,9 +242,9 @@ export default function SecurityPage() {
                   onChange={(e) => setDisableForm((f) => ({ ...f, password: e.target.value }))} required />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="mfa-off-code">Current code</Label>
-                <Input id="mfa-off-code" inputMode="numeric" maxLength={6} value={disableForm.code}
-                  onChange={(e) => setDisableForm((f) => ({ ...f, code: e.target.value.replace(/\D/g, "") }))} required />
+                <Label htmlFor="mfa-off-code">App code or backup code</Label>
+                <Input id="mfa-off-code" maxLength={11} value={disableForm.code}
+                  onChange={(e) => setDisableForm((f) => ({ ...f, code: e.target.value.replace(/[^0-9a-fA-F-]/g, "") }))} required />
               </div>
               <Button type="submit" variant="destructive" disabled={busy}>Turn off</Button>
             </form>

@@ -36,7 +36,7 @@ const transactionSchema = new mongoose.Schema(
 
     transactionType: {
       type: String,
-      enum: ["PAYMENT", "REFUND", "PAYOUT", "TRIAL", "USER_LIMIT_UPGRADE"],
+      enum: ["PAYMENT", "REFUND", "PAYOUT", "TRIAL", "USER_LIMIT_UPGRADE", "WALLET_TOPUP"],
       default: "PAYMENT",
     },
 
@@ -52,7 +52,9 @@ const transactionSchema = new mongoose.Schema(
     licenseId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "License",
-      required: true,
+      required: function () {
+        return this.transactionType !== "WALLET_TOPUP"; // credit for a partner's wallet
+      },
     },
 
     // Reference only

@@ -7,6 +7,7 @@ export const SCREEN_MODULES = {
   "/create-license": "licenses",
   "/license-allocation": "licenses",
   "/pending-requests": "licenses",
+  "/stock-requests": "licenses",
   "/transactions": "licenses",
   "/hierarchy-view": "licenses",
   "/products": "products",
@@ -24,6 +25,8 @@ export const SCREEN_MODULES = {
   "/analytics": "reports",
   "/partners-overview": "reports",
   "/developers": "settings",
+  "/commissions": "payments",
+  "/wallets": "payments",
 };
 
 export const isStaff = (user) => user?.role === "staff";

@@ -173,6 +173,26 @@ const userSchema = new mongoose.Schema(
       default: null,
       select: false,
     },
+    // One-time codes for signing in without the authenticator app (only hashes are kept)
+    mfaBackupCodes: {
+      type: [{ _id: false, hash: String, usedAt: { type: Date, default: null } }],
+      default: undefined,
+      select: false,
+    },
+    mfaBackupCodesAt: { type: Date, default: null },
+
+    // Invitation to set a password (see services/invite.service.js); the link is kept only as a hash
+    invite: {
+      tokenHash: { type: String, default: null, select: false },
+      expiresAt: { type: Date, default: null },
+      sentAt: { type: Date, default: null },
+      sentCount: { type: Number, default: 0 },
+      invitedBy: { type: mongoose.Schema.Types.ObjectId, ref: "user", default: null },
+      reason: { type: String, default: null },
+      acceptedAt: { type: Date, default: null },
+    },
+    passwordChangedAt: { type: Date, default: null },
+    emailVerifiedAt: { type: Date, default: null }, // set when they accept an invitation sent to it
   },
   {
     timestamps: true,
@@ -184,6 +204,8 @@ const userSchema = new mongoose.Schema(
         delete ret.resetPasswordExpires;
         delete ret.mfaSecret;
         delete ret.mfaPendingSecret;
+        delete ret.mfaBackupCodes;
+        if (ret.invite) delete ret.invite.tokenHash;
         delete ret.tokenVersion;
         delete ret.__v;
         return ret;
@@ -196,17 +218,22 @@ const userSchema = new mongoose.Schema(
 userSchema.index({ tenantId: 1, projectKey: 1, email: 1 }, { unique: true });
 userSchema.index({ role: 1, isDeleted: 1 });
 
+// bcrypt work factor for new hashes; older, cheaper hashes are upgraded at the next sign-in
+export const BCRYPT_ROUNDS = Math.min(14, Math.max(10, Number(process.env.BCRYPT_ROUNDS) || 12));
+const BCRYPT_HASH = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
+
 userSchema.pre("save", async function (next) {
   if (!this.isModified("password")) return next();
-  if (
-    typeof this.password === "string" &&
-    this.password.startsWith("$2")
-  ) {
-    return next();
+  // A hash is only stored as-is when the code says so (a product syncing its own hash);
+  // anything else, whatever it looks like, is a password and gets hashed
+  if (this.$locals.passwordIsHash) {
+    if (typeof this.password !== "string" || !BCRYPT_HASH.test(this.password)) {
+      return next(new Error("passwordHash must be a bcrypt hash"));
+    }
+  } else {
+    this.password = await bcrypt.hash(String(this.password), BCRYPT_ROUNDS);
   }
-
-  const salt = await bcrypt.genSalt(10);
-  this.password = await bcrypt.hash(this.password, salt);
+  if (!this.isNew) this.passwordChangedAt = new Date();
   next();
 });
 

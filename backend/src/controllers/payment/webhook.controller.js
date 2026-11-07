@@ -16,6 +16,8 @@ import { recordAudit } from "../../services/audit.service.js";
 import { issueInvoice, issueCreditNote } from "../../services/gst.service.js";
 import { signaturesMatch, confirmWithRazorpay } from "./shared.js";
 import { emitLicenseEvent, emitPaymentEvent } from "../../services/webhook.service.js";
+import { accrueCommissions, reverseCommissions } from "../../services/commission.service.js";
+import { fulfilTopUp, refundTopUp } from "../../services/wallet.service.js";
 
 const USER_SLUGS = ["user-limit", "users", "user"];
 const mapToObject = (m) => (m instanceof Map ? Object.fromEntries(m) : m || {});
@@ -384,6 +386,11 @@ export const razorpayWebhookHandler = async (req, res) => {
         });
       }
 
+      // A wallet top-up has no license to look at: once settled, a repeat of the webhook stops here
+      if (existingTransaction.transactionType === "WALLET_TOPUP" && existingTransaction.status === "SUCCESS") {
+        return res.status(200).json({ message: "Already processed" });
+      }
+
       // LOCK TRANSACTION
       console.log("\n🔒 LOCKING TRANSACTION...");
       
@@ -425,9 +432,52 @@ export const razorpayWebhookHandler = async (req, res) => {
 
       console.log("✅ Transaction Locked:", transaction._id.toString());
 
+      // Paid less than the order is for (e.g. a product site made its own, cheaper Razorpay order):
+      // no license; flagged under PAID_NOT_FULFILLED to refund or settle by hand
+      if (Number(payment.amount) + 100 <= toPaise(transaction.amount || 0)) {
+        const reason = `underpaid: received ₹${payment.amount / 100}, order is for ₹${transaction.amount}`;
+        await markPaidButUnfulfilled(transaction._id, payment.id, reason);
+        await recordAudit({
+          action: "payment.underpaid",
+          entityType: "transaction",
+          entityId: transaction._id,
+          tenantId: transaction.tenantId,
+          actorRole: "system",
+          outcome: "failed",
+          meta: { paid: payment.amount / 100, expected: transaction.amount, orderId: payment.order_id },
+          subjectUserIds: [transaction.userId],
+        });
+        return res.status(200).json({ message: "Payment flagged: amount is lower than the order" });
+      }
+
       // ==========================================
       // CHECK TRANSACTION TYPE FIRST
       // ==========================================
+      if (transaction.transactionType === "WALLET_TOPUP") {
+        const session = await mongoose.startSession();
+        let result;
+        try {
+          await session.withTransaction(async () => {
+            result = await fulfilTopUp({ transactionId: transaction._id, paymentId: payment.id, session });
+          });
+        } catch (err) {
+          await releaseTransactionLock(transaction._id, existingTransaction.status);
+          throw err;
+        } finally {
+          session.endSession();
+        }
+        await recordAudit({
+          action: "wallet.topup_paid",
+          entityType: "wallet",
+          entityId: transaction.userId,
+          tenantId: transaction.tenantId,
+          actorRole: "system",
+          after: { credit: result.entry.amount, paid: transaction.amount, invoiceNumber: result.transaction.invoiceNumber, balance: result.entry.balanceAfter },
+          subjectUserIds: [transaction.userId],
+        });
+        return res.status(200).json({ message: "Wallet topped up", transactionId: transaction._id, balance: result.entry.balanceAfter });
+      }
+
       if (transaction.transactionType === "USER_LIMIT_UPGRADE") {
         logger.info("User limit upgrade detected", { transactionId: transaction._id });
 
@@ -613,6 +663,7 @@ export const razorpayWebhookHandler = async (req, res) => {
           newUserLimit,
           reason: "seat_upgrade",
         });
+        await accrueCommissions(transaction._id);
         await emitPaymentEvent("payment.succeeded", transaction._id);
 
         console.log("\n🎉 ============ USER UPGRADE COMPLETE ============");
@@ -654,6 +705,7 @@ export const razorpayWebhookHandler = async (req, res) => {
           previousLicenseId: String(renewal.oldLicense._id),
           isAutoRenewal: !!transaction.isAutoRenewal,
         });
+        await accrueCommissions(transaction._id);
         await emitPaymentEvent("payment.succeeded", transaction._id);
 
         return res.status(200).json({
@@ -705,6 +757,7 @@ export const razorpayWebhookHandler = async (req, res) => {
         source: "purchase",
         ...(isUpgrade && paidTransaction.upgradeFromLicenseId ? { previousLicenseId: String(paidTransaction.upgradeFromLicenseId) } : {}),
       });
+      await accrueCommissions(paidTransaction._id);
       await emitPaymentEvent("payment.succeeded", paidTransaction._id);
 
       // ==========================================
@@ -798,16 +851,26 @@ export const razorpayWebhookHandler = async (req, res) => {
           { _id: transaction._id },
           { $push: { "notes.partialRefunds": { refundId: refund.id, amount: refund.amount / 100, at: new Date() } } }
         );
+        await reverseCommissions(transaction._id, { refundId: refund.id, refundAmount: refund.amount / 100, full: false });
+        if (transaction.transactionType === "WALLET_TOPUP") {
+          await refundTopUp({ transaction, refundId: refund.id, refundAmount: refund.amount / 100 });
+        }
         return res.status(200).json({ message: "Partial refund recorded" });
       }
 
       const session = await mongoose.startSession();
       try {
-        await session.withTransaction(() => reverseFulfilment(transaction._id, session));
+        await session.withTransaction(async () => {
+          await reverseFulfilment(transaction._id, session);
+          if (transaction.transactionType === "WALLET_TOPUP") {
+            await refundTopUp({ transaction, refundId: refund.id, refundAmount: refund.amount / 100, session });
+          }
+        });
       } finally {
         session.endSession();
       }
 
+      await reverseCommissions(transaction._id, { refundId: refund.id, refundAmount: refund.amount / 100, full: true });
       logger.info("Refund processed", { transactionId: transaction._id, refundId: refund.id });
       await recordAudit({
         action: "payment.refund_processed",
@@ -817,6 +880,7 @@ export const razorpayWebhookHandler = async (req, res) => {
         actorRole: "system",
         meta: { refundId: refund.id, amount: refund.amount / 100 },
       });
+      if (transaction.transactionType === "WALLET_TOPUP") return res.status(200).json({ message: "Refund processed" });
       await emitPaymentEvent("payment.refunded", transaction._id, { refundId: refund.id, refundAmount: refund.amount / 100 });
       if (transaction.transactionType === "USER_LIMIT_UPGRADE") {
         await emitLicenseEvent("license.seats_changed", transaction.licenseId, { reason: "refund" });

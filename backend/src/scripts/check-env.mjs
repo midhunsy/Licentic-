@@ -73,6 +73,7 @@ else ok("RAZORPAY_KEY_ID", env.RAZORPAY_KEY_ID.startsWith("rzp_live_") ? "live" 
 has("RAZORPAY_KEY_SECRET") ? ok("RAZORPAY_KEY_SECRET") : fail("RAZORPAY_KEY_SECRET", "missing");
 strength("RAZORPAY_WEBHOOK_SECRET", { min: 16 });
 ["link", "charge", undefined, ""].includes(env.AUTO_RENEW_MODE) ? ok("AUTO_RENEW_MODE", env.AUTO_RENEW_MODE || "link") : fail("AUTO_RENEW_MODE", "must be link or charge");
+["warn", "enforce", "off", undefined, ""].includes(env.PURCHASE_PRICE_CHECK) ? ok("PURCHASE_PRICE_CHECK", env.PURCHASE_PRICE_CHECK || "warn") : fail("PURCHASE_PRICE_CHECK", "must be warn, enforce or off");
 
 // Email
 for (const k of ["MICROSOFT_TENANT_ID", "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET", "EMAIL_FROM"]) {

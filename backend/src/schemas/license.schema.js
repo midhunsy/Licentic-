@@ -119,4 +119,7 @@ export const allocateLicenseSchema = Joi.object({
       "any.only": "Billing period must be one of: monthly, quarterly, half-yearly, yearly",
       "any.required": "Billing period is required",
     }),
+
+  // Filling a partner's stock request (closes it in the same transaction)
+  stockRequestId: Joi.string().hex().length(24).optional(),
 });

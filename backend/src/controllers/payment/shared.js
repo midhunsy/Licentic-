@@ -47,5 +47,8 @@ const confirmWithRazorpay = async (kind, claimed) => {
   return kind === "payment" ? paymentMatches(claimed, actual) : refundMatches(claimed, actual);
 };
 
-export { razorpay, signaturesMatch, confirmWithRazorpay, setRazorpayLookup };
+// Test seam: the harness swaps in fake order calls for the checkout controllers
+const setRazorpayApi = (fakes) => Object.assign(razorpay, fakes);
+
+export { razorpay, signaturesMatch, confirmWithRazorpay, setRazorpayLookup, setRazorpayApi };
 

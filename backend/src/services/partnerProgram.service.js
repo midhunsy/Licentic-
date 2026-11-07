@@ -3,10 +3,9 @@ import ApiError from "../utils/ApiError.js";
 import { PartnerProgram } from "../models/partnerProgram.model.js";
 import { createUserService } from "./user.service.js";
 import { toStateCode } from "../utils/zones.js";
-import { sendPartnerCredentialsEmail } from "./email/email.service.js";
+import { issueInvite, unusablePassword } from "./invite.service.js";
 import User from "../models/user.model.js"; // ✅ FIXED: Import at top level instead of using require
 
-export const generateTempPassword = () => crypto.randomBytes(12).toString("base64url");
 
 export const dashboardLoginUrl = () =>
   `${(process.env.DASHBOARD_URL || process.env.FRONTEND_URL || process.env.CLIENT_URL || "").replace(/\/+$/, "")}/login`;
@@ -105,9 +104,6 @@ export const registerPartnerService = async (application, actionByUserId) => {
       return null;
     }
 
-    // One-time random password, emailed once and never stored in plaintext;
-    // mustChangePassword forces the partner to replace it at first login.
-    const defaultPassword = generateTempPassword();
 
     // Prepare user data
     const userData = {
@@ -115,11 +111,9 @@ export const registerPartnerService = async (application, actionByUserId) => {
       email: application.contactInformation.email,
       role: joinAs,
       orgName: application.companyInformation.companyName,
-      password: defaultPassword,
+      password: unusablePassword(), // they choose their own from the invitation
       createdVia: "partner_program",
-     partnerProgramId: application._id,
-      mustChangePassword: true,
-      isDefaultPassword: true,
+      partnerProgramId: application._id,
       tenantId: application.tenantId,
       // Zone reporting: the state from the application, when it's a known Indian state
       stateCode: toStateCode(application.companyInformation?.state),
@@ -143,25 +137,10 @@ export const registerPartnerService = async (application, actionByUserId) => {
     application.userCreated = true;
     await application.save();
 
-    // Send credentials email
-    try {
-      await sendPartnerCredentialsEmail({
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        password: defaultPassword,
-        loginUrl: dashboardLoginUrl(),
-      });
-
-      // Mark email as sent
-      application.passwordEmailSent = true;
-      await application.save();
-
-      console.log(`Credentials email sent to ${user.email}`);
-    } catch (emailError) {
-      console.error("Failed to send credentials email:", emailError);
-      // Don't fail user creation if email fails
-    }
+    // Invitation to choose a password (the email never carries one)
+    const invite = await issueInvite(user._id, { reason: "partner" });
+    application.passwordEmailSent = invite.emailed;
+    await application.save();
 
     return user;
   } catch (error) {

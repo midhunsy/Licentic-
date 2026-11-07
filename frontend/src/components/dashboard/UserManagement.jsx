@@ -139,6 +139,19 @@ const UserManagement = () => {
   }, [detailUser?._id]);
   const recent = { loading: recentData.forId !== detailUser?._id, entries: recentData.forId === detailUser?._id ? recentData.entries : [] };
 
+  // A fresh invitation link for someone who never chose a password (the old link stops working)
+  const resendInvite = async (u) => {
+    try {
+      const { data } = await API.post(`/api/user/${u._id}/invite`);
+      if (data.invite?.url && navigator.clipboard) await navigator.clipboard.writeText(data.invite.url).catch(() => {});
+      toast.success(data.invite?.emailed ? `Invitation sent to ${u.email} (link also copied)` : "Invitation link copied: share it with them");
+      setDetailUser((d) => (d ? { ...d, invite: { ...d.invite, expiresAt: data.invite?.expiresAt } } : d));
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not send the invitation");
+    }
+  };
+
+
   // Fetch active users
   const fetchActiveUsers = async () => {
     try {
@@ -1229,6 +1242,12 @@ const UserManagement = () => {
 
             <div className="px-6 pb-6 pt-2 space-y-3" style={{ borderTop: `1px solid ${T.border}` }}>
               <div className="text-xs font-bold uppercase tracking-wider pt-3" style={{ color: T.textMid }}>Manage</div>
+              {detailUser.invite?.sentAt && !detailUser.invite?.acceptedAt && (
+                <div className="rounded-xl px-3 py-2 text-xs" style={{ background: "#FFFBEB", color: "#92400E", border: "1px solid #FDE68A" }}>
+                  Invited {new Date(detailUser.invite.sentAt).toLocaleDateString("en-IN")}: hasn't chosen a password yet (link valid until {new Date(detailUser.invite.expiresAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}).
+                  <button onClick={() => resendInvite(detailUser)} className="ml-2 underline font-semibold">Send a new invitation</button>
+                </div>
+              )}
               {detailUser.isDeleted ? (
                 <button onClick={() => handleReactivateClick(detailUser)} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold" style={{ background: "#10B981", color: T.white }}>
                   <RotateCcw className="w-4 h-4" /> Reactivate

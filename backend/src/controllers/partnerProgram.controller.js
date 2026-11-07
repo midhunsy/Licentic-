@@ -3,14 +3,13 @@ import catchAsync from "../utils/catchAsync.js";
 import ApiError from "../utils/ApiError.js";
 import { PartnerProgram } from "../models/partnerProgram.model.js";
 import User from "../models/user.model.js"; // ✅ ADDED
-import { sendPartnerCredentialsEmail } from "../services/email/email.service.js"; // ✅ ADDED
+import { issueInvite } from "../services/invite.service.js";
 import {
   getAllPartnerApplicationsForCompany,
   getPendingPartnerApplicationsForDistributors,
   registerPartnerService,
   validateDistributorAssignment,
   getPartnerProgramStats,
-  generateTempPassword,
   dashboardLoginUrl,
 } from "../services/partnerProgram.service.js";
 import Product from "../models/product.model.js"; // ✅ ADD THIS
@@ -317,34 +316,16 @@ export const resendCredentials = catchAsync(async (req, res, next) => {
     return next(new ApiError(404, "User not found"));
   }
 
-  // If user has changed password, don't allow resending default password
-  if (!user.isDefaultPassword) {
-    return next(
-      new ApiError(
-        400,
-        "User has already changed their password. Use password reset instead."
-      )
-    );
+  // Someone who already chose a password resets it themselves
+  if (user.invite?.acceptedAt || (!user.invite?.sentAt && !user.isDefaultPassword)) {
+    return next(new ApiError(400, "This partner has already set their password. They can use Forgot password."));
   }
 
-  // Passwords aren't stored in plaintext, so issue a fresh one-time password
-  const tempPassword = generateTempPassword();
-  user.password = tempPassword; // hashed by the model hook
-  user.mustChangePassword = true;
-  user.isDefaultPassword = true;
-  await user.save();
-
-  await sendPartnerCredentialsEmail({
-    email: user.email,
-    name: user.name,
-    role: user.role,
-    password: tempPassword,
-    loginUrl: dashboardLoginUrl(),
-  });
-
-  application.passwordEmailSent = true;
+  const invite = await issueInvite(user._id, { invitedBy: req.user?.staff?.id || req.user?.userid, reason: "partner", req });
+  application.passwordEmailSent = invite.emailed;
   application.defaultPassword = undefined; // clear any plaintext left by older versions
   await application.save();
 
-  sendResponse(res, 200, "Credentials email resent successfully");
+  return sendResponse(res, 200, "Invitation sent again", { invite });
+
 });

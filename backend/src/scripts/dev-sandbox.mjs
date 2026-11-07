@@ -54,6 +54,15 @@ setRazorpayClient({
   },
 });
 
+// Checkout orders too (the Razorpay window itself can't take a payment in the sandbox)
+const { setRazorpayApi } = await import("../controllers/payment/shared.js");
+setRazorpayApi({
+  orders: {
+    create: async ({ amount, currency }) => ({ id: `order_sandbox_co_${Date.now()}`, amount, currency }),
+    cancel: async () => ({}),
+  },
+});
+
 const { default: User } = await import("../models/user.model.js");
 const seeded = {};
 for (const [role, email, name] of [

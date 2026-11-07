@@ -74,7 +74,13 @@ setRazorpayClient({
 
 // Fake Razorpay lookups for webhook confirmation: every payment/refund the tests send exists
 // at "Razorpay" as sent, except ids starting with "pay_forged_" / "rfnd_forged_" (unknown there)
-const { setRazorpayLookup } = await import("../controllers/payment/shared.js");
+const { setRazorpayLookup, setRazorpayApi } = await import("../controllers/payment/shared.js");
+setRazorpayApi({
+  orders: {
+    create: async ({ amount, currency }) => ({ id: `order_fake_co_${Date.now()}_${++fakeOrderSeq}`, amount, currency }),
+    cancel: async () => ({}),
+  },
+});
 const notAtRazorpay = () => Object.assign(new Error("The id provided does not exist"), { statusCode: 400 });
 setRazorpayLookup({
   payment: async (id, claimed) => {

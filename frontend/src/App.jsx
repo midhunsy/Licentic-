@@ -34,6 +34,13 @@ const SecurityPage = lazy(() => import("./pages/SecurityPage"));
 const ApiKeysPage = lazy(() => import("./pages/ApiKeysPage"));
 const OrganizationSettings = lazy(() => import("./pages/OrganizationSettings"));
 const ActivityLogPage = lazy(() => import("./pages/ActivityLogPage"));
+const CommissionsPage = lazy(() => import("./pages/CommissionsPage"));
+const MyEarningsPage = lazy(() => import("./pages/MyEarningsPage"));
+const CheckoutPage = lazy(() => import("./pages/CheckoutPage"));
+const AcceptInvitePage = lazy(() => import("./pages/AcceptInvitePage"));
+const StockRequestsPage = lazy(() => import("./pages/StockRequestsPage"));
+const WalletPage = lazy(() => import("./pages/WalletPage"));
+const WalletsAdminPage = lazy(() => import("./pages/WalletsAdminPage"));
 const StaffPage = lazy(() => import("./pages/StaffPage"));
 const LicenseExplorer = lazy(() => import("./pages/LicenseExplorer"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
@@ -82,6 +89,10 @@ const App = () => {
             <Route path="/register" element={<Register />} />
             <Route path="/login" element={<Login />} />
             <Route path="/not-authorized" element={<NotAuthorized />} />
+            {/* Hosted checkout: product websites link "Buy" here (public, no sign-in needed) */}
+            <Route path="/buy/:licenseId" element={<CheckoutPage />} />
+            {/* Invitation link: the person chooses their own password */}
+            <Route path="/accept-invite/:token" element={<AcceptInvitePage />} />
 
             <Route path="/reset-password/:token" element={<ResetPassword />} />
             <Route
@@ -107,6 +118,7 @@ const App = () => {
               <Route path="products" element={guarded(["company"], <ProductPage />, "/products")} />
               <Route path="partner-program" element={guarded(["company", "distributor"], <PartnerProgram />, "/partner-program")} />
               <Route path="pending-requests" element={guarded(["company"], <PendingRequests />, "/pending-requests")} />
+              <Route path="stock-requests" element={guarded(PARTNERS, <StockRequestsPage />, "/stock-requests")} />
               <Route path="customer-support" element={guarded(["company"], <CustomerSupport />, "/customer-support")} />
               <Route path="licenseType" element={guarded(["company"], <LicenseTypePage />, "/licenseType")} />
               <Route path="create-license" element={guarded(["company"], <CreateLicensePage />, "/create-license")} />
@@ -137,6 +149,12 @@ const App = () => {
               {/* Every role has an activity log; the API scopes it (staff need the Settings section) */}
               <Route path="activity" element={guarded(["admin", "company", "distributor", "channel_partner", "customer"], <ActivityLogPage />, "/activity")} />
               <Route path="audit-log" element={<Navigate to="/activity" replace />} />
+              {/* Partner commissions: organizations manage rates and payouts, partners see their earnings */}
+              <Route path="commissions" element={guarded(["admin", "company"], <CommissionsPage />, "/commissions")} />
+              <Route path="my-earnings" element={guarded(["distributor", "channel_partner"], <MyEarningsPage />, "/my-earnings")} />
+              {/* Prepaid credit: partners use their wallet, organizations set terms and oversee */}
+              <Route path="wallet" element={guarded(["distributor", "channel_partner"], <WalletPage />, "/wallet")} />
+              <Route path="wallets" element={guarded(["admin", "company"], <WalletsAdminPage />, "/wallets")} />
             </Route>
 
             {/* Unknown or old links go to the home page (or the login page when signed out) */}

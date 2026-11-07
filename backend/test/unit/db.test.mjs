@@ -180,3 +180,40 @@ test("an email that keeps failing is given up after the last attempt", async () 
   assert.equal(item.html, null);
   setEmailDelivery(null);
 });
+
+test("passwords are hashed at cost 12; a hash is only stored as-is when the code says so", async () => {
+  const { default: User, BCRYPT_ROUNDS } = await import("../../src/models/user.model.js");
+  const bcrypt = (await import("bcryptjs")).default;
+  const org = await newOrg("Hashing");
+  const lookalike = "$2b$10$" + "B".repeat(53);
+  const u = await User.create({ name: "Hash Test", email: `hash${Date.now()}@example.com`, password: lookalike, tenantId: org._id });
+  assert.equal(BCRYPT_ROUNDS, 12);
+  assert.equal(bcrypt.getRounds(u.password), 12);
+  assert.ok(await bcrypt.compare(lookalike, u.password)); // hashed, not stored as typed
+
+  const synced = await User.findById(u._id);
+  synced.password = await bcrypt.hash("Synced#Pass1", 10);
+  synced.$locals.passwordIsHash = true;
+  await synced.save();
+  assert.ok(await bcrypt.compare("Synced#Pass1", (await User.findById(u._id)).password));
+
+  const bad = await User.findById(u._id);
+  bad.password = "not-a-hash";
+  bad.$locals.passwordIsHash = true;
+  await assert.rejects(bad.save(), /bcrypt hash/);
+});
+
+test("signing in upgrades an older, cheaper password hash", async () => {
+  const { default: User } = await import("../../src/models/user.model.js");
+  const { loginUserService } = await import("../../src/services/user.service.js");
+  const bcrypt = (await import("bcryptjs")).default;
+  const org = await newOrg("Rehash");
+  const email = `rehash${Date.now()}@example.com`;
+  const u = await User.create({ name: "Old Hash", email, password: "Temp#Pass123", tenantId: org._id });
+  await User.collection.updateOne({ _id: u._id }, { $set: { password: await bcrypt.hash("Old#Password9", 10) } });
+
+  await loginUserService({ email, password: "Old#Password9" });
+  const after = await User.collection.findOne({ _id: u._id });
+  assert.equal(bcrypt.getRounds(after.password), 12);
+  assert.ok(await bcrypt.compare("Old#Password9", after.password));
+});

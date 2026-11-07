@@ -218,6 +218,10 @@ export async function seedDemoData({ api, password, companyToken, login }) {
       if (months === 1) {
         for (let m = 1; m * 30 < ageDays; m++) payments.push({ createdAt: new Date(createdAt.getTime() + m * 30 * DAY), amount, userId: l.customerId, licenseId: l.plan.pool._id, createdLicenseId: l.licenseId, billingCycle: "monthly", renewal: true });
       }
+    } else if (i % 3 === 0 && ageDays > 20) {
+      // Some partner customers renew online in their portal: their partners earn commission on it
+      const amount = Math.round(l.plan.price * 1.18);
+      payments.push({ createdAt: new Date(createdAt.getTime() + Math.floor(ageDays / 2) * DAY), amount, userId: l.customerId, licenseId: l.licenseId, createdLicenseId: l.licenseId, billingCycle: "monthly", renewal: true });
     }
   }
   if (payments.length) {
@@ -243,6 +247,17 @@ export async function seedDemoData({ api, password, companyToken, login }) {
     );
   }
   log(`${payments.length} payments over the last 12 months`);
+
+  // Partner commissions: on at 5% / 10%, earnings worked out from the payments above, one partner paid
+  const { CommissionSettings } = await import("../models/commission.model.js");
+  const { recalculate, partnerTotals, createPayout } = await import("../services/commission.service.js");
+  await CommissionSettings.create({ tenantId, enabled: true, defaultRates: { distributor: 5, channel_partner: 10 }, holdDays: 14, tdsRate: 5 });
+  const earned = await recalculate(tenantId);
+  const top = (await partnerTotals({ tenantId })).sort((a, b) => b.payable - a.payable)[0];
+  if (top?.payable > 0) {
+    await createPayout({ tenantId, partnerId: top.partnerId, reference: "UTR-DEMO-000123", method: "bank_transfer", note: "Demo payout", paidAt: new Date(now - 3 * DAY), createdBy: company._id });
+  }
+  log(`${earned.created} commission earnings for partners${top?.payable > 0 ? ", one payout recorded" : ""}`);
 
   // ---------------------------------------------------------------- things waiting for action
   const tryStep = async (label, fn) => {
@@ -280,5 +295,27 @@ export async function seedDemoData({ api, password, companyToken, login }) {
   for (const l of viaPartner) {
     await tryStep("suspension request", () => api("POST", `/api/license/request-suspension/${l.licenseId}`, l.partner.token, { reason: "Customer has not paid the partner for two months" }));
   }
-  log("partner applications, support tickets and suspension requests added");
+  // Partners running low ask for more: one distributor asks the organization, two channel partners their distributor
+  const planOf = (l) => l.plan.pool.licenseTypeId;
+  const cpAsks = [...new Map(issued.filter((l) => !l.direct).map((l) => [String(l.partner.user._id), l])).values()].slice(2, 4);
+  await tryStep("stock request (distributor)", () =>
+    api("POST", "/api/stock-requests", distributors[1].token, { licenseTypeId: planOf(issued.find((l) => l.direct)), units: 25, billingPeriod: "yearly", note: "Festive season orders from three new dealers" })
+  );
+  for (const [i, l] of cpAsks.entries()) {
+    await tryStep("stock request (channel partner)", () =>
+      api("POST", "/api/stock-requests", l.partner.token, { licenseTypeId: planOf(l), units: [10, 5][i], billingPeriod: "yearly", note: i ? undefined : "Two schools want to start next month" })
+    );
+  }
+  // Wallets on: the Delhi partner has paid by bank and used some credit
+  await tryStep("wallet", async () => {
+    await api("PUT", "/api/wallet/settings", companyToken, { enabled: true, defaultDiscount: { distributor: 40, channel_partner: 50 }, lowBalance: 5000 });
+    const { partners: walletRows } = await api("GET", "/api/wallet/overview", companyToken);
+    const delhiRow = walletRows.find((r) => r.partner.email === delhi.email);
+    await api("POST", "/api/wallet/record-payment", companyToken, { partnerId: delhiRow.partner.id, credit: 200000, reference: "UTR-DEMO-000456", method: "bank_transfer" });
+    const delhiToken = await login(delhi.email);
+    const { plans: walletPlans } = await api("GET", "/api/wallet/catalog", delhiToken);
+    const buyer = await makeCustomer(delhiToken, "07");
+    await api("POST", "/api/wallet/activate", delhiToken, { customerId: buyer._id, licenseTypeId: walletPlans.sort((a, b) => a.cost.monthly - b.cost.monthly)[0].id, billingCycle: "monthly" });
+  });
+  log("partner applications, support tickets, suspension and stock requests added");
 }

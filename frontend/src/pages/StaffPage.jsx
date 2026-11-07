@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "react-toastify";
-import { Copy, Loader2, Pencil, UsersRound } from "lucide-react";
+import { Loader2, Pencil, UsersRound } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import API from "@/api/axiosInstance";
+import InviteLinkNotice from "@/components/InviteLinkNotice";
 
 const errorMessage = (err, fallback) => err.response?.data?.message || fallback;
 const MODULE_SHORT = {
@@ -82,7 +83,7 @@ export default function StaffPage() {
     setBusy(true);
     try {
       const { data } = await API.post("/api/organization/staff", form);
-      setCreated({ email: data.staff.email, temporaryPassword: data.temporaryPassword });
+      setCreated({ email: data.staff.email, invite: data.invite });
       setForm({ name: "", email: "", permissions: [] });
       load();
     } catch (err) {
@@ -114,14 +115,6 @@ export default function StaffPage() {
     }
   };
 
-  const copyPassword = async () => {
-    try {
-      await navigator.clipboard.writeText(created.temporaryPassword);
-      toast.success("Copied");
-    } catch {
-      toast.error("Copy failed; select the password and copy it manually");
-    }
-  };
 
   return (
     <div className="p-6 max-w-5xl space-y-6">
@@ -158,14 +151,8 @@ export default function StaffPage() {
           </form>
 
           {created && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm space-y-2">
-              <p className="font-medium">
-                Temporary password for {created.email}. It was also emailed; it's shown only once here in case email isn't set up.
-              </p>
-              <div className="flex gap-2">
-                <code className="flex-1 break-all bg-white border rounded px-2 py-1 font-mono">{created.temporaryPassword}</code>
-                <Button size="sm" variant="outline" onClick={copyPassword}><Copy /> Copy</Button>
-              </div>
+            <div className="space-y-2">
+              <InviteLinkNotice invite={created.invite} email={created.email} />
               <Button size="sm" variant="ghost" onClick={() => setCreated(null)}>Done</Button>
             </div>
           )}

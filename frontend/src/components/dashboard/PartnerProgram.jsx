@@ -182,9 +182,10 @@ export default function PartnerProgram() {
 
   const resendCredentials = async (appId) => {
     try {
-      await API.post(`/api/partner-program/resend-credentials/${appId}`);
-      toast.success("Credentials email resent successfully");
-    } catch (err) { toast.error(err.response?.data?.message || "Failed to resend credentials"); }
+      const { data } = await API.post(`/api/partner-program/resend-credentials/${appId}`);
+      if (data.invite?.url && navigator.clipboard) await navigator.clipboard.writeText(data.invite.url).catch(() => {});
+      toast.success(data.invite?.emailed ? "Invitation sent again (link also copied)" : "Invitation link copied: share it with the partner");
+    } catch (err) { toast.error(err.response?.data?.message || "Failed to resend the invitation"); }
   };
 
   const stats = {
@@ -626,7 +627,7 @@ export default function PartnerProgram() {
                         style={{ background: "#D1FAE5", color: "#065F46", border: "1px solid #6EE7B7", cursor: "pointer" }}
                         onMouseEnter={(e) => { e.currentTarget.style.background = "#A7F3D0"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "#D1FAE5"; }}>
-                        <RefreshCw style={{ width: 12, height: 12 }} /> Resend Credentials
+                        <RefreshCw style={{ width: 12, height: 12 }} /> Resend invitation
                       </button>
                     )}
                   </div>

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Loader2, UserPlus, X, Copy, Check } from "lucide-react";
+import { Loader2, UserPlus, X } from "lucide-react";
+import InviteLinkNotice from "@/components/InviteLinkNotice";
 import { toast } from "react-toastify";
 import API from "@/api/axiosInstance";
 import { STATE_OPTIONS } from "@/lib/zones";
@@ -21,8 +22,8 @@ const ROLE_OPTIONS = {
 const field = "w-full rounded-xl border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-300";
 
 /**
- * Adds a distributor, channel partner or customer. No password to type: the server
- * creates a temporary one, emails it, and asks for a new one at first sign-in.
+ * Adds a distributor, channel partner or customer. No password to type: they get an
+ * invitation link and choose their own.
  * Props: open, onClose(), onCreated(user), callerRole, distributors [{_id, name, email}]
  */
 export default function AddUserDialog({ open, onClose, onCreated, callerRole = "company", distributors = [] }) {
@@ -30,8 +31,7 @@ export default function AddUserDialog({ open, onClose, onCreated, callerRole = "
   const blank = { name: "", email: "", role: roles[0][0], orgName: "", stateCode: "", parentDistributor: "" };
   const [form, setForm] = useState(blank);
   const [saving, setSaving] = useState(false);
-  const [created, setCreated] = useState(null); // { user, temporaryPassword }
-  const [copied, setCopied] = useState(false);
+  const [created, setCreated] = useState(null); // { user, invite }
 
   if (!open) return null;
 
@@ -41,7 +41,6 @@ export default function AddUserDialog({ open, onClose, onCreated, callerRole = "
   const close = () => {
     setForm(blank);
     setCreated(null);
-    setCopied(false);
     onClose();
   };
 
@@ -60,22 +59,13 @@ export default function AddUserDialog({ open, onClose, onCreated, callerRole = "
         ...(needsParent ? { parentDistributor: form.parentDistributor } : {}),
       };
       const { data } = await API.post("/api/auth/register", body);
-      setCreated({ user: data.user, temporaryPassword: data.temporaryPassword });
+      setCreated({ user: data.user, invite: data.invite });
       onCreated?.(data.user);
       toast.success(`${data.user?.name || "User"} added`);
     } catch (err) {
       toast.error(err.response?.data?.message || "Could not add the user");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(created.temporaryPassword);
-      setCopied(true);
-    } catch {
-      toast.error("Copy failed; select the password and copy it");
     }
   };
 
@@ -89,7 +79,7 @@ export default function AddUserDialog({ open, onClose, onCreated, callerRole = "
             </div>
             <div>
               <h3 id="add-user-title" className="text-lg font-bold text-slate-900">{created ? "User added" : "Add a user"}</h3>
-              <p className="text-xs text-slate-500">{created ? "Share these sign-in details if the email doesn't arrive" : "They get a temporary password by email"}</p>
+              <p className="text-xs text-slate-500">{created ? "They choose their own password from the invitation" : "They get an invitation to choose their own password"}</p>
             </div>
           </div>
           <button onClick={close} className="p-2 rounded-lg hover:bg-slate-100" aria-label="Close">
@@ -100,21 +90,11 @@ export default function AddUserDialog({ open, onClose, onCreated, callerRole = "
         {created ? (
           <div className="p-5 space-y-4">
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-900">
-              <b>{created.user?.name}</b> ({created.user?.email}) can now sign in. They'll be asked to choose their own password the first time.
+              <b>{created.user?.name}</b> ({created.user?.email}) has been added.
             </div>
-            {created.temporaryPassword && (
-              <div>
-                <div className="text-xs font-semibold text-slate-600 mb-1">Temporary password (shown only now)</div>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 rounded-lg bg-slate-100 px-3 py-2 text-sm break-all">{created.temporaryPassword}</code>
-                  <button onClick={copy} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-sm hover:bg-slate-50">
-                    {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />} {copied ? "Copied" : "Copy"}
-                  </button>
-                </div>
-              </div>
-            )}
+            <InviteLinkNotice invite={created.invite} email={created.user?.email} />
             <div className="flex gap-3 pt-1">
-              <button onClick={() => { setCreated(null); setForm(blank); setCopied(false); }} className="flex-1 rounded-xl border px-4 py-2.5 text-sm font-semibold hover:bg-slate-50">
+              <button onClick={() => { setCreated(null); setForm(blank); }} className="flex-1 rounded-xl border px-4 py-2.5 text-sm font-semibold hover:bg-slate-50">
                 Add another
               </button>
               <button onClick={close} className="flex-1 rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-sky-700">

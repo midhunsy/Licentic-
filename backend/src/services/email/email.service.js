@@ -31,6 +31,19 @@ const DEFAULT_SENDER = {
 };
 
 // ============================================================================
+// PARTNER WALLET
+// ============================================================================
+export const sendWalletLowBalanceEmail = async ({ to, userName, balance }) => {
+  const transporter = createTransporter();
+  await transporter.sendMail({
+    from: DEFAULT_SENDER,
+    to,
+    subject: "Your Licentic wallet is running low",
+    html: `<p>Hi ${userName || "there"},</p><p>Your wallet balance is now <strong>Rs. ${Number(balance).toLocaleString("en-IN")}</strong>. Top up from the Wallet page in your dashboard so you can keep activating customers.</p>`,
+  });
+};
+
+// ============================================================================
 // LICENSE ACTIVATION & UPGRADE EMAILS
 // ============================================================================
 
@@ -936,199 +949,33 @@ const escapeHtml = (value) =>
  * Invitation with a one-time password for accounts created by someone else
  * (organization owners, staff). The password must be changed at first login.
  */
-export const sendAccountCredentialsEmail = async ({ email, name, role, password, loginUrl, organizationName }) => {
+const INVITE_INTRO = {
+  account: "An account has been created for you",
+  partner: "Your partner application has been approved and your account is ready",
+  purchase: "Thank you for your purchase. Your customer portal account is ready",
+  activation: "Your account needs a password before you can sign in",
+};
+
+/** Invitation to choose a password. No password is ever emailed. */
+export const sendInviteEmail = async ({ to, name, role, organizationName, url, expiresAt, reason = "account" }) => {
   const roleLabel = ROLE_LABELS[role] || "User";
-  const org = organizationName ? ` for <strong>${escapeHtml(organizationName)}</strong>` : "";
+  const org = organizationName ? ` with <strong>${escapeHtml(organizationName)}</strong>` : "";
+  const until = new Date(expiresAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
   const html = `<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#1F2937;background:#F3F4F6;padding:24px">
   <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:28px">
-    <h2 style="margin-top:0;color:#0066CC">Your Licentic account is ready</h2>
+    <h2 style="margin-top:0;color:#0066CC">Set up your Licentic account</h2>
     <p>Hello ${escapeHtml(name)},</p>
-    <p>An account has been created for you${org} with the role <strong>${roleLabel}</strong>.</p>
-    <table style="background:#F9FAFB;border-radius:8px;padding:12px;width:100%">
-      <tr><td style="color:#6B7280">Email</td><td><strong>${escapeHtml(email)}</strong></td></tr>
-      <tr><td style="color:#6B7280">Temporary password</td><td><code style="font-size:15px">${escapeHtml(password)}</code></td></tr>
-    </table>
-    <p style="margin:24px 0"><a href="${escapeHtml(loginUrl)}" style="background:#0066CC;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Sign in</a></p>
-    <p>You'll be asked to choose your own password when you first sign in. We recommend turning on two-factor authentication from the Security page.</p>
-    <p style="color:#6B7280;font-size:13px">If you weren't expecting this, ignore this email or contact your organization's administrator.</p>
+    <p>${INVITE_INTRO[reason] || INVITE_INTRO.account}${org}, as <strong>${roleLabel}</strong>. Choose your password to start using it.</p>
+    <p style="margin:24px 0"><a href="${escapeHtml(url)}" style="background:#0066CC;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">Choose my password</a></p>
+    <p style="color:#6B7280;font-size:13px">This link works once and expires on ${escapeHtml(until)} IST. If it has expired, use "Forgot password" on the sign-in page to get a new one.</p>
+    <p style="color:#6B7280;font-size:13px">If you weren't expecting this, ignore this email; nothing happens until the link is used.</p>
   </div></body></html>`;
 
   const transporter = createTransporter();
-  await transporter.sendMail({ from: DEFAULT_SENDER, to: email, subject: "Your Licentic account and temporary password", html });
-  logger.info(`Account credentials email sent to ${email}`);
+  await transporter.sendMail({ from: DEFAULT_SENDER, to, subject: "Set up your Licentic account", html });
+  logger.info("Invitation email sent", { role });
 };
 
-export const sendPartnerCredentialsEmail = async ({
-  email,
-  name,
-  role,
-  password,
-  loginUrl,
-}) => {
-  try {
-    logger.info('📧 Attempting to send partner credentials email to:', email);
-    
-    const transporter = createTransporter();
-    
-    const roleDisplay = role === "channel_partner" ? "Channel Partner" : "Distributor";
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <style>
-          body {
-            font-family: Arial, sans-serif;
-            line-height: 1.6;
-            color: #333;
-          }
-          .container {
-            max-width: 600px;
-            margin: 0 auto;
-            padding: 20px;
-            background-color: #f9f9f9;
-          }
-          .header {
-            background-color: #4CAF50;
-            color: white;
-            padding: 20px;
-            text-align: center;
-            border-radius: 5px 5px 0 0;
-          }
-          .content {
-            background-color: white;
-            padding: 30px;
-            border-radius: 0 0 5px 5px;
-          }
-          .credentials-box {
-            background-color: #f5f5f5;
-            border-left: 4px solid #4CAF50;
-            padding: 15px;
-            margin: 20px 0;
-          }
-          .credentials-box p {
-            margin: 10px 0;
-          }
-          .credentials-box strong {
-            color: #4CAF50;
-          }
-          .button {
-            display: inline-block;
-            padding: 12px 30px;
-            background-color: #4CAF50;
-            color: white;
-            text-decoration: none;
-            border-radius: 5px;
-            margin: 20px 0;
-          }
-          .warning {
-            background-color: #fff3cd;
-            border-left: 4px solid #ffc107;
-            padding: 15px;
-            margin: 20px 0;
-          }
-          .footer {
-            text-align: center;
-            padding: 20px;
-            color: #666;
-            font-size: 12px;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="container">
-          <div class="header">
-            <h1>🎉 Welcome to Our Partner Program!</h1>
-          </div>
-          <div class="content">
-            <h2>Hello ${name},</h2>
-            
-            <p>
-              Congratulations! Your application to join as a <strong>${roleDisplay}</strong> 
-              has been approved. We're excited to have you on board!
-            </p>
-
-            <p>
-              Your account has been created and you can now access the partner portal. 
-              Below are your login credentials:
-            </p>
-
-            <div class="credentials-box">
-              <p><strong>Login URL:</strong> ${loginUrl}</p>
-              <p><strong>Email:</strong> ${email}</p>
-              <p><strong>Password:</strong> ${password}</p>
-              <p><strong>Role:</strong> ${roleDisplay}</p>
-            </div>
-
-            <div class="warning">
-              <p><strong>⚠️ Important Security Notice:</strong></p>
-              <p>
-                This is a default password. You can continue using this password to access your account. 
-                However, for enhanced security, we recommend changing it to a password of your choice 
-                from your account settings.
-              </p>
-              <p>
-                You can change your password anytime from your account settings.
-              </p>
-            </div>
-
-            <center>
-              <a href="${loginUrl}" class="button">Login to Partner Portal</a>
-            </center>
-
-            <h3>Next Steps:</h3>
-            <ol>
-              <li>Click the login button above or visit ${loginUrl}</li>
-              <li>Enter your email and password</li>
-              <li>Complete your profile information</li>
-              <li>Start exploring the partner portal</li>
-            </ol>
-
-            <p>
-              If you have any questions or need assistance, please don't hesitate 
-              to contact our partner support team.
-            </p>
-
-            <p>
-              Best regards,<br>
-              <strong>The Partner Program Team</strong>
-            </p>
-          </div>
-          <div class="footer">
-            <p>
-              This email contains sensitive information. Please keep your credentials secure.
-            </p>
-            <p>
-              If you did not apply for a partner account, please contact us immediately.
-            </p>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-
-    await transporter.sendMail({
-      from: DEFAULT_SENDER,
-      to: email,
-      subject: `🎉 Welcome to Our Partner Program - Your Account Credentials`,
-      html: htmlContent,
-    });
-
-    logger.info(`✅ Partner credentials email sent to ${email}`);
-    return { success: true };
-  } catch (error) {
-    logger.error(`❌ Failed to send partner credentials email: ${error.message}`);
-    throw error;
-  }
-};
-
-// ============================================================================
-// USER LIMIT UPGRADE EMAIL
-// ============================================================================
-
-/**
- * Send user limit upgrade success email
- */
 export const sendUserLimitUpgradeEmail = async ({
   to,
   userName,
@@ -1531,7 +1378,7 @@ export default {
   sendSuspensionEmail,
   sendReactivationEmail,
 
-  sendPartnerCredentialsEmail,
+  sendInviteEmail,
 
   // User Limit Upgrade
   sendUserLimitUpgradeEmail,

@@ -11,6 +11,31 @@ import { buildLicenseFeaturesForUI } from "../../utils/licenseFeatureFormatter.j
 import { provisionGeoTrackAccount } from "../../services/geotrack.service.js";
 import { generateLicenseKey } from "../../utils/generateLicenseKey.js";
 import { projectKeyFromProduct, normalizeEmail } from "../../utils/projectScope.js";
+import { priceForCycle, withGst, round2, GST_RATE } from "../../services/pricing.service.js";
+import { recordAudit } from "../../services/audit.service.js";
+import { issueInvite, unusablePassword } from "../../services/invite.service.js";
+
+// PURCHASE_PRICE_CHECK: "warn" (default) records a product site that charges a different price;
+// "enforce" refuses the purchase; "off" skips the check
+const priceCheckMode = () => (["enforce", "off"].includes(process.env.PURCHASE_PRICE_CHECK) ? process.env.PURCHASE_PRICE_CHECK : "warn");
+const PRICE_TOLERANCE = 1; // rupees, for rounding on the product site
+
+/**
+ * The amounts a purchase is recorded with. Without an orderId, Licentic's own create-order prices
+ * it later. With one, the product site made its own Razorpay order: its amount is compared with the
+ * plan's real price, and the pre-GST value is always filled in so the GST invoice is right.
+ */
+const purchaseAmounts = (licenseType, billingCycle, { amount, orderId }) => {
+  const quote = withGst(priceForCycle(licenseType, billingCycle).subtotal);
+  const claimed = Number(amount);
+  if (!orderId) return { amount: quote.total, subtotal: quote.subtotal, gstAmount: quote.gst, quote, matches: true };
+  if (Number.isFinite(claimed) && Math.abs(claimed - quote.total) <= PRICE_TOLERANCE) {
+    return { amount: claimed, subtotal: quote.subtotal, gstAmount: round2(claimed - quote.subtotal), quote, matches: true };
+  }
+  const paid = Number.isFinite(claimed) && claimed > 0 ? round2(claimed) : quote.total;
+  const subtotal = round2(paid / (1 + GST_RATE));
+  return { amount: paid, subtotal, gstAmount: round2(paid - subtotal), quote, matches: false, claimed: Number.isFinite(claimed) ? claimed : null };
+};
 
 export const getCustomerLicense = catchAsync(async (req, res, next) => {
   const { email } = req.params;
@@ -175,8 +200,10 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
       role: "customer",
       tenantId,
       projectKey,
-      password: password || crypto.randomBytes(16).toString("hex"),
+      password: password || unusablePassword(),
     });
+    // Bought without choosing a password: an invitation lets them into the customer portal
+    if (!password) await issueInvite(user._id, { reason: "purchase" });
   }
 
   // BLOCK duplicate purchase if active license exists
@@ -416,15 +443,38 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
     });
   }
 
+  const priced = purchaseAmounts(parentLicense.licenseTypeId, billingCycle, { amount, orderId });
+  if (!priced.matches) {
+    const expected = `₹${priced.quote.total.toLocaleString("en-IN")} (₹${priced.quote.subtotal.toLocaleString("en-IN")} + 18% GST)`;
+    if (priceCheckMode() === "enforce") {
+      throw new ApiError(400, `The amount ${priced.claimed ?? "(none)"} doesn't match the ${billingCycle} price of ${parentLicense.licenseTypeId.name}: ${expected}. Take prices from GET /api/public/pricing/<product code>.`);
+    }
+    if (priceCheckMode() === "warn") {
+      logger.warn("Product site charged a different price than the plan", { licenseId: parentLicense._id, billingCycle, claimed: priced.claimed, expected: priced.quote.total, orderId });
+      await recordAudit({
+        action: "purchase.price_mismatch",
+        entityType: "license",
+        entityId: parentLicense._id,
+        tenantId,
+        entityLabel: `${parentLicense.productId?.name || "Product"} · ${parentLicense.licenseTypeId.name}`,
+        meta: { billingCycle, charged: priced.claimed, expected: priced.quote.total, orderId, email: user.email },
+        subjectUserIds: [user._id],
+      });
+    }
+  }
+
   const transaction = await Transaction.create({
     userId: user._id,
     licenseId: parentLicense._id,
     licenseTypeId: parentLicense.licenseTypeId._id,
-    billingCycle, // ✅ CORRECT
+    billingCycle,
     orderId,
-    amount, 
-    currency,    
+    amount: priced.amount,
+    subtotal: priced.subtotal,
+    gstAmount: priced.gstAmount,
+    currency: currency || "INR",
     status: "PENDING",
+    ...(priced.matches ? {} : { notes: { priceCheck: { expected: priced.quote.total, charged: priced.claimed } } }),
   });
 
   console.log("✅ PENDING TRANSACTION CREATED:", {

@@ -1,3 +1,4 @@
+import ApiError from "../utils/ApiError.js";
 import userModel from "../models/user.model.js";
 import bcrypt from "bcryptjs";
 import {
@@ -84,7 +85,11 @@ export const syncCustomerPasswordService = async (email, passwordHash, source = 
   if (!user) {
     throw new Error("User not found in LMS");
   }
+  if (!/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(String(passwordHash))) {
+    throw new ApiError(400, "passwordHash must be a bcrypt hash");
+  }
   user.password = passwordHash;
+  user.$locals.passwordIsHash = true; // stored as given; rejected unless it is a bcrypt hash
   // A password set elsewhere ends the LMS sessions that used the old one
   user.tokenVersion = (user.tokenVersion || 0) + 1;
 

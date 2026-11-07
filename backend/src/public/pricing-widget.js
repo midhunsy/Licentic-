@@ -5,7 +5,9 @@
  *   <script src="https://dashboard.licentic.org/api/public/pricing-widget.js" async></script>
  *
  * Options (attributes on the div):
- *   data-buy-url   where a plan's button goes; {plan} {planId} {licenseId} {cycle} are filled in,
+ *   data-buy-url   where a plan's button goes: "licentic" for Licentic's secure checkout page
+ *                  (the plan's real price is charged and the license key is emailed), or your own
+ *                  URL with {plan} {planId} {licenseId} {cycle} filled in,
  *                  e.g. "https://geotrack.example/signup?plan={planId}&cycle={cycle}"
  *   data-buy-text  button text (default "Get started")
  *   data-cycle     billing cycle shown first: monthly | quarterly | half-yearly | yearly
@@ -88,6 +90,7 @@
   }
 
   function buyLink(template, plan, cycle) {
+    if (template === "licentic") return plan.checkoutUrl ? plan.checkoutUrl + "?cycle=" + encodeURIComponent(cycle) : "#";
     return template
       .replace(/\{planId\}/g, encodeURIComponent(plan.id))
       .replace(/\{plan\}/g, encodeURIComponent(plan.name))

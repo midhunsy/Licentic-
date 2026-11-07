@@ -1,7 +1,7 @@
 // Account creation and the caller's own profile
 import crypto from "crypto";
 import Organization from "../../models/organization.model.js";
-import { sendAccountCredentialsEmail } from "../../services/email/email.service.js";
+import { issueInvite, unusablePassword } from "../../services/invite.service.js";
 import { dashboardLoginUrl } from "../../services/partnerProgram.service.js";
 import logger from "../../config/logger.config.js";
 import { createUserService, getUserService } from "../../services/user.service.js";
@@ -33,12 +33,10 @@ export const createUser = catchAsync(async (req, res, next) => {
   }
   if (!req.user && !password) return next(new ApiError(400, "Password is required"));
 
-  // Someone adding a person from the dashboard: temporary password, emailed, changed at first login
-  let temporaryPassword = null;
-  if (!password) {
-    temporaryPassword = crypto.randomBytes(12).toString("base64url");
-    password = temporaryPassword;
-  }
+  // Someone adding a person from the dashboard: no password is chosen for them; they get an
+  // invitation link and pick their own
+  const invited = !password;
+  if (invited) password = unusablePassword();
 
   // A channel partner sits under a distributor: the caller when a distributor adds one,
   // otherwise the active distributor the company picked
@@ -67,30 +65,16 @@ export const createUser = catchAsync(async (req, res, next) => {
     tenantId,
     ...(stateCode ? { stateCode } : {}),
     ...(parentDistributor ? { parentDistributor } : {}),
-    ...(temporaryPassword ? { mustChangePassword: true, isDefaultPassword: true } : {}),
   });
 
   await recordAudit({ action: "user.create", entityType: "user", entityId: user._id, tenantId, after: { role, email: user.email } });
 
-  if (temporaryPassword) {
-    try {
-      await sendAccountCredentialsEmail({
-        email: user.email,
-        name: user.name,
-        role,
-        password: temporaryPassword,
-        loginUrl: dashboardLoginUrl(),
-        organizationName: (await Organization.findById(tenantId).select("name").lean())?.name,
-      });
-    } catch (err) {
-      logger.error("New user credentials email failed", { userId: user._id, error: err.message });
-    }
-  }
+  const invite = invited ? await issueInvite(user._id, { invitedBy: req.user.staff?.id || req.user.userid, req }) : null;
 
   sendResponse(res, 201, "User created successfully", {
     user,
-    // Shown once, for when email isn't configured; they must change it at first login
-    ...(temporaryPassword ? { temporaryPassword } : {}),
+    // The link to pass on if the email doesn't arrive: it works once and expires
+    ...(invite ? { invite } : {}),
   });
 });
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import API from "../../api/axiosInstance";
 import { Eye, EyeOff, Loader2, X, Mail, CheckCircle2, Lock, User, Shield, Zap, TrendingUp } from "lucide-react";
 import { toast } from "react-toastify";
@@ -8,6 +8,9 @@ import { useAuth } from "../../context/AuthContext";
 const Login = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
+  // ?next=/buy/... brings people back where they were (same-site paths only)
+  const [params] = useSearchParams();
+  const next = /^\/(?!\/)/.test(params.get("next") || "") ? params.get("next") : "/";
 
   const [form, setForm] = useState({
     email: "",
@@ -48,9 +51,13 @@ const Login = () => {
       }
 
       login(data.user, data.token);
-      toast.success("Login successful!");
+      // Signed in with a backup code: say how many are left, and nudge when few remain
+      if (typeof data.backupCodesLeft === "number") {
+        const few = data.backupCodesLeft <= 3;
+        toast[few ? "warning" : "info"](`Backup code used. ${data.backupCodesLeft} left${few ? ": get new ones on the Security page" : ""}.`);
+      } else toast.success("Login successful!");
       // Accounts created with a temporary password must replace it first
-      navigate(data.user?.mustChangePassword ? "/change-password" : "/");
+      navigate(data.user?.mustChangePassword ? "/change-password" : next);
     } catch (err) {
       if (err.response?.status === 409) setNeedsTenant(true);
       if (mfaToken && err.response?.status === 401 && /expired/i.test(err.response?.data?.message || "")) {
@@ -256,17 +263,16 @@ const Login = () => {
                   </label>
                   <input
                     id="mfaCode"
-                    inputMode="numeric"
                     autoComplete="one-time-code"
-                    maxLength={6}
+                    maxLength={11}
                     value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ""))}
+                    onChange={(e) => setMfaCode(e.target.value.replace(/[^0-9a-fA-F-]/g, ""))}
                     className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl tracking-widest text-center text-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-gray-50"
                     placeholder="123456"
                     autoFocus
                     required
                   />
-                  <p className="text-xs text-gray-500 mt-1">Enter the 6-digit code from your authenticator app.</p>
+                  <p className="text-xs text-gray-500 mt-1">Enter the 6-digit code from your authenticator app. Lost your phone? Enter one of your backup codes instead.</p>
                 </div>
               )}
 

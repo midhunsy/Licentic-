@@ -41,7 +41,10 @@ export default function WebsitePricingEmbed({ products }) {
   const origin = window.location.origin;
   const withCode = products.filter((p) => p.productId);
   const [productId, setProductId] = useState("");
-  const [buyUrl, setBuyUrl] = useState("");
+  const [buyMode, setBuyMode] = useState("licentic"); // licentic | own | none
+  const [ownUrl, setOwnUrl] = useState("");
+  // "licentic": the button opens Licentic's checkout, which always charges the plan's real price
+  const buyUrl = buyMode === "licentic" ? "licentic" : buyMode === "own" ? ownUrl.trim() : "";
   const [cycle, setCycle] = useState("monthly");
   const [accent, setAccent] = useState("#0EA5E9");
   const previewRef = useRef(null);
@@ -53,7 +56,7 @@ export default function WebsitePricingEmbed({ products }) {
   const snippet = (() => {
     if (!code) return "";
     const attrs = [`data-licentic-pricing="${escapeAttr(code)}"`];
-    if (buyUrl.trim()) attrs.push(`data-buy-url="${escapeAttr(buyUrl.trim())}"`);
+    if (buyUrl) attrs.push(`data-buy-url="${escapeAttr(buyUrl)}"`);
     if (cycle !== "monthly") attrs.push(`data-cycle="${cycle}"`);
     if (accent && accent.toLowerCase() !== "#0ea5e9") attrs.push(`data-accent="${escapeAttr(accent)}"`);
     return `<!-- ${productName} pricing from Licentic: updates by itself when you change plans -->\n<div ${attrs.join("\n     ")}></div>\n<script src="${origin}/api/public/pricing-widget.js" async></script>`;
@@ -64,7 +67,9 @@ export default function WebsitePricingEmbed({ products }) {
     const el = previewRef.current;
     if (!el || !code) return;
     el.setAttribute("data-licentic-pricing", code);
-    for (const [attr, value] of [["data-buy-url", buyUrl.trim() || "#"], ["data-cycle", cycle], ["data-accent", accent]]) el.setAttribute(attr, value);
+    for (const [attr, value] of [["data-cycle", cycle], ["data-accent", accent]]) el.setAttribute(attr, value);
+    if (buyUrl) el.setAttribute("data-buy-url", buyUrl);
+    else el.removeAttribute("data-buy-url");
     loadWidget(origin)
       .then((w) => w.render(el))
       .catch((err) => toast.error(err.message));
@@ -111,8 +116,18 @@ export default function WebsitePricingEmbed({ products }) {
             </select>
           </div>
           <div className="space-y-1 lg:col-span-2">
-            <Label htmlFor="emb-buy">Button link (optional)</Label>
-            <Input id="emb-buy" value={buyUrl} onChange={(e) => setBuyUrl(e.target.value)} placeholder="https://yourproduct.com/signup?plan={planId}&cycle={cycle}" />
+            <Label htmlFor="emb-buy">Buy button</Label>
+            <div className="flex gap-2">
+              <select id="emb-buy" className="border rounded-md h-9 px-2 bg-white text-sm shrink-0" value={buyMode} onChange={(e) => setBuyMode(e.target.value)}>
+                <option value="licentic">Licentic checkout (recommended)</option>
+                <option value="own">My own page</option>
+                <option value="none">No button</option>
+              </select>
+              {buyMode === "own" && (
+                <Input aria-label="Your page's link" value={ownUrl} onChange={(e) => setOwnUrl(e.target.value)} placeholder="https://yourproduct.com/signup?plan={planId}&cycle={cycle}" />
+              )}
+            </div>
+            {buyMode === "licentic" && <p className="text-xs text-gray-500">Buyers pay on a secure Licentic page at the plan's real price; the license key and GST invoice are emailed to them.</p>}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">

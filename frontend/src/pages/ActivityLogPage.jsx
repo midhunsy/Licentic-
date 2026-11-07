@@ -80,7 +80,7 @@ export default function ActivityLogPage() {
   const { user } = useAuth();
   const role = effectiveRole(user);
   const orgView = ["admin", "company"].includes(role);
-  const categories = CATEGORIES.filter((c) => orgView || !c.org);
+  const categories = CATEGORIES.filter((c) => (orgView || !c.org) && (!c.partners || role !== "customer"));
 
   // ?user=<id> (from a user's details) shows what that person did or what was done to them
   const [params, setParams] = useSearchParams();

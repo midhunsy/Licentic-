@@ -65,6 +65,9 @@ The important ones:
 | `MICROSOFT_*`, `EMAIL_FROM` | Email via Microsoft Graph. Failed sends are retried from the outbox. |
 | `LMS_WEBHOOK_SECRET`, `GEOTRACK_WEBHOOK_SECRET` | Sign outbound webhooks to product backends. |
 | `AUTO_RENEW_MODE` | `link` (default): auto-renew emails a ready-to-pay renewal. `charge`: customers can save a card and renewals are charged automatically (needs Razorpay recurring payments; see §5). |
+| `PURCHASE_PRICE_CHECK` | Product sites that make their own Razorpay order: `warn` (default) logs a price that differs from the plan's in the activity log; `enforce` refuses the purchase (switch once every site charges the public pricing feed's prices); `off`. |
+| `INVITE_TTL_HOURS` | How long an invitation link stays valid (default 72). |
+| `BCRYPT_ROUNDS` | Password hash work factor (default 12, 10 to 14). Older hashes are upgraded when the person next signs in. |
 | `TRUST_PROXY` | Number of proxies in front of the API: `1` (nginx only) or `2` (TLS proxy + nginx). |
 | `CRON_ENABLED` | `false` disables scheduled jobs on that instance. |
 | `DEFAULT_ORG_NAME` | Name for the organization that pre-multi-tenant data is assigned to. |
@@ -297,6 +300,44 @@ docker compose exec mongo mongorestore --gzip --archive=/backups/<file> --drop \
   `db.users.updateOne({ email: "<email>" }, { $set: { mfaEnabled: false, mfaSecret: null, mfaPendingSecret: null } })`
 - Compromised account: deactivate it (revokes all its sessions immediately) or change its password.
 - Every sensitive action is in the audit log (Settings → Audit log; append-only).
+
+### Accounts and invitations
+
+Nobody is ever sent a password. When someone is added (users, staff, a new organization's owner,
+an approved partner, or a buyer who bought without choosing a password), their account gets a
+password nobody knows and they are emailed a one-time link to choose their own. The link is stored
+only as a hash, works once and expires after `INVITE_TTL_HOURS`.
+
+- **Didn't get the email?** The person who added them sees the link once and can copy it; from User
+  Management or Partner Program, *Send a new invitation* issues a fresh link (the old one stops working).
+- **Forgot password** on an account that never chose a password sends a new invitation instead of a reset.
+- **Accounts from before this change** that still have an emailed temporary password keep working;
+  *Send a new invitation* retires that temporary password.
+- Passwords chosen in the dashboard need 10+ characters, letters and numbers, not the person's name
+  or email, and not a common password. Sign-ups from product apps keep their own 8-character minimum.
+
+### Partner wallets (prepaid credit)
+
+Off for every organization until it is turned on under **Partner Wallets → Terms**. Get your CA's
+view first: a partner buys credit at a discount and you issue them a GST invoice on what they
+paid; the partner then bills their own customer, and Licentic issues no customer invoice for
+wallet activations.
+
+- **Top-ups:** partners pay on the Wallet page (Razorpay); the webhook adds the credit. For a bank
+  payment use **Partner Wallets → Partners → Bank payment**: credit and GST invoice follow.
+- **Spending:** Activate a customer takes the plan's list price (before GST) from the balance. The
+  same plan again is a renewal queued after the current term; a higher plan is an upgrade, less
+  the unused part of the old plan. Stock comes from the organization's pool, so a sold-out plan
+  can't be activated.
+- **Undo:** a partner can undo an activation or renewal for the days set in Terms; the organization
+  at any time. Upgrades are corrected by hand (a wallet correction, plus the license).
+- **Refunds:** a top-up can be refunded through Razorpay only while its credit is unspent. A bank
+  top-up is refunded by bank, then corrected in the wallet.
+- **Corrections:** every balance change is a statement line that can't be edited. Use Correct, with
+  a reason, to put something right.
+- **Commission into the wallet:** when recording a payout, choose *Partner's wallet* as the method.
+- **Not covered yet:** buying extra users from the wallet (customers still pay online), and a
+  partner referral link on Licentic checkout.
 
 ## 6. Troubleshooting
 

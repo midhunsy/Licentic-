@@ -151,7 +151,7 @@ export const getActiveUsersForManagement = catchAsync(async (req, res, next) => 
       role: { $in: ["distributor", "channel_partner", "customer"] },
       $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
     })
-      .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted")
+      .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted invite")
       .sort({ createdAt: -1 })
       .lean();
 
@@ -167,7 +167,7 @@ export const getActiveUsersForManagement = catchAsync(async (req, res, next) => 
     role: { $in: ["distributor", "channel_partner", "customer"] },
     $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
   })
-    .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted")
+    .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted invite")
     .sort({ createdAt: -1 })
     .lean();
 

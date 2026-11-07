@@ -1,4 +1,5 @@
 // Allocating licenses down the distribution chain
+import { fulfilStockRequest } from "../stockRequest.controller.js";
 import licenseModel from "../../models/license.model.js";
 import ApiError from "../../utils/ApiError.js";
 import sendResponse from "../../utils/ApiResponse.js";
@@ -18,8 +19,7 @@ import { recordAudit } from "../../services/audit.service.js";
 // LiCENSE Allocation
 // ----------------------------------------------------------------------
 
-export const allocateLicense = withTransaction(
-  async (req, res, next, session) => {
+export const allocationHandler = async (req, res, next, session) => {
     const { licenseId, units, newOwnerId, billingPeriod } = req.body;
     
     // ✅ Validate billingPeriod if provided (defaults to monthly)
@@ -672,6 +672,19 @@ console.log("BILLING PERIOD:", billingPeriod);
       }
     });
 
+    // A caller running this inside its own transaction (the wallet) charges for the allocation here
+    if (res.locals.onAllocated) {
+      await res.locals.onAllocated({ childLicense, childStatus, isUpgrade, existingLicense, parent });
+    }
+
+    // Filling a partner's stock request: closed in this same transaction (rolls back with it)
+    const stockRequest = req.body.stockRequestId
+      ? await fulfilStockRequest({ requestId: req.body.stockRequestId, user: req.user, parent, newOwnerId, units, childLicenseId: childLicense._id, session })
+      : null;
+    if (stockRequest) {
+      await recordAudit({ action: "stock_request.fulfil", entityType: "stock_request", entityId: stockRequest._id, entityLabel: `${units} × ${licenseType.name}`, after: { units, requested: stockRequest.units, licenseId: childLicense._id }, subjectUserIds: [newOwnerId], req });
+    }
+
     // ------------------------------
     // 10. Response
     // ------------------------------
@@ -702,8 +715,9 @@ console.log("BILLING PERIOD:", billingPeriod);
       expiryDate: endDate,
       emailStatus: "Sending in background",
     });
-  }
-);
+};
+
+export const allocateLicense = withTransaction(allocationHandler);
 
 //  getCustomerAllocations with proper hierarchy traversal
 

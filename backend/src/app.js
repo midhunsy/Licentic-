@@ -51,7 +51,10 @@ import { heartbeat } from "./controllers/heartbeat.controller.js";
 import { isOriginAllowed } from "./services/corsStore.js";
 import { activityTracker } from "./services/activity.service.js";
 import activityRoutes from "./routes/activity.routes.js";
-import { publicCors, getPublicPricing, getPricingWidget } from "./controllers/publicPricing.controller.js";
+import commissionRoutes from "./routes/commission.routes.js";
+import stockRequestRoutes from "./routes/stockRequest.routes.js";
+import walletRoutes from "./routes/wallet.routes.js";
+import { publicCors, getPublicPricing, getPricingWidget, getCheckoutPlan } from "./controllers/publicPricing.controller.js";
 
 const app = express();
 
@@ -107,6 +110,7 @@ app.use(morgan((tokens, req, res) => {
 app.use("/api/public", publicCors);
 app.get("/api/public/pricing/:code", rateLimiter(600, 5), getPublicPricing);
 app.get("/api/public/pricing-widget.js", rateLimiter(600, 5), getPricingWidget);
+app.get("/api/public/checkout/:licenseId", rateLimiter(600, 5), getCheckoutPlan);
 
 app.use(
   cors({
@@ -167,6 +171,9 @@ app.use("/api/v1", v1Routes); // public integration API (organization API keys)
 app.use("/api/webhooks", webhookRoutes);
 app.use("/api/reports", reportsRoutes);
 app.use("/api/activity", activityRoutes); // activity log for every role, scoped to their part
+app.use("/api/commissions", commissionRoutes); // partner commissions: rates, earnings, payouts
+app.use("/api/stock-requests", stockRequestRoutes); // partners asking their upline for more licenses
+app.use("/api/wallet", walletRoutes); // partners' prepaid credit
 app.use("/api", organizationRoutes); // /organization/me, /organizations, /api-keys, /audit-logs
 
 // ==========================================

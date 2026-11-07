@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 // Sign-in, two-factor, sessions and passwords
 import jwt from "jsonwebtoken";
 import { loginUserService, toPublicUser } from "../../services/user.service.js";
@@ -16,6 +17,9 @@ import bcrypt from "bcryptjs";
 import logger from "../../config/logger.config.js";
 import { sendPasswordResetEmail } from "../../services/email/email.service.js";
 import { normalizeEmail, resolveProjectKey } from "../../utils/projectScope.js";
+import { assertStrongPassword } from "../../utils/passwordPolicy.js";
+import { issueInvite, findByInviteToken, inviteStatus, unusablePassword } from "../../services/invite.service.js";
+import Organization from "../../models/organization.model.js";
 
 // Short-lived token that only allows finishing a two-factor login
 const issueMfaChallenge = (user) =>
@@ -85,14 +89,24 @@ export const verifyMfaLogin = catchAsync(async (req, res, next) => {
   const user = await withoutTenantScope(() => User.findById(decoded.userid).select("+mfaSecret"));
   if (!user || user.isDeleted || !user.mfaEnabled) return next(new ApiError(401, "Invalid sign-in attempt"));
 
-  if (!verifyTotp(user.mfaSecret, code)) {
+  const byApp = verifyTotp(user.mfaSecret, code);
+  const byBackup = !byApp && (await useBackupCode(user._id, code));
+  if (!byApp && !byBackup) {
     await recordAudit({ action: "auth.mfa_failed", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: null, actorRole: "anonymous", req, outcome: "failed", meta: { reason: "Wrong authentication code" } });
     return next(new ApiError(401, "Invalid authentication code"));
   }
 
   const session = await issueSession(req, res, user);
-  await recordAudit({ action: "auth.login", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: user._id, actorRole: user.role, req, meta: { mfa: true } });
-  sendResponse(res, 200, "Login successful", { user: toPublicUser(user), token: session.token });
+  const left = byBackup ? (await backupCodesLeft(user._id)).remaining : undefined;
+  if (byBackup) {
+    await recordAudit({ action: "auth.mfa_backup_used", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: user._id, actorRole: user.role, req, meta: { backupCodesLeft: left } });
+  }
+  await recordAudit({ action: "auth.login", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: user._id, actorRole: user.role, req, meta: { mfa: byBackup ? "backup_code" : true } });
+  sendResponse(res, 200, byBackup ? `Signed in with a backup code (${left} left)` : "Login successful", {
+    user: toPublicUser(user),
+    token: session.token,
+    ...(byBackup ? { backupCodesLeft: left } : {}),
+  });
 });
 
 // Controller to swap a refresh token (cookie, or body for API clients) for a new session
@@ -140,6 +154,7 @@ export const changePassword = catchAsync(async (req, res, next) => {
   if (currentPassword === newPassword) {
     return next(new ApiError(400, "New password must be different from the current password"));
   }
+  assertStrongPassword(newPassword, user);
 
   user.password = newPassword; // hashed by the model hook
   user.mustChangePassword = false;
@@ -156,6 +171,35 @@ export const changePassword = catchAsync(async (req, res, next) => {
 });
 
 // ---------------------------------------------------------------- TWO-FACTOR (TOTP)
+
+// Backup codes: 10 one-time codes like "4f2a9-c81e0", shown once; only salted hashes are stored
+const BACKUP_CODE_COUNT = 10;
+const normalizeBackupCode = (code) => String(code || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+const hashBackupCode = (userId, code) => crypto.createHash("sha256").update(`${userId}:${normalizeBackupCode(code)}`).digest("hex");
+const newBackupCodes = (userId) => {
+  const codes = Array.from({ length: BACKUP_CODE_COUNT }, () => {
+    const raw = crypto.randomBytes(5).toString("hex");
+    return `${raw.slice(0, 5)}-${raw.slice(5)}`;
+  });
+  return { codes, stored: codes.map((c) => ({ hash: hashBackupCode(userId, c), usedAt: null })) };
+};
+
+// Uses up one backup code; true if it was valid and unused (atomic, so a code works once)
+const useBackupCode = async (userId, code) => {
+  if (normalizeBackupCode(code).length !== 10) return false;
+  const result = await withoutTenantScope(() =>
+    User.updateOne(
+      { _id: userId, mfaBackupCodes: { $elemMatch: { hash: hashBackupCode(userId, code), usedAt: null } } },
+      { $set: { "mfaBackupCodes.$.usedAt": new Date() } }
+    )
+  );
+  return result.modifiedCount === 1;
+};
+const backupCodesLeft = async (userId) => {
+  const u = await withoutTenantScope(() => User.findById(userId).select("+mfaBackupCodes mfaBackupCodesAt").lean());
+  const codes = u?.mfaBackupCodes || [];
+  return { remaining: codes.filter((c) => !c.usedAt).length, total: codes.length, generatedAt: u?.mfaBackupCodesAt || null };
+};
 
 // Step 1: generate a secret for the authenticator app (not active until confirmed)
 export const setupMfa = catchAsync(async (req, res) => {
@@ -177,12 +221,13 @@ export const enableMfa = catchAsync(async (req, res, next) => {
     return next(new ApiError(400, "That code didn't match. Check the time on your phone and try again."));
   }
 
+  const backup = newBackupCodes(user._id);
   await User.updateOne(
     { _id: user._id },
-    { $set: { mfaEnabled: true, mfaSecret: user.mfaPendingSecret, mfaPendingSecret: null } }
+    { $set: { mfaEnabled: true, mfaSecret: user.mfaPendingSecret, mfaPendingSecret: null, mfaBackupCodes: backup.stored, mfaBackupCodesAt: new Date() } }
   );
   await recordAudit({ action: "auth.mfa_enable", entityType: "user", entityId: user._id, req });
-  sendResponse(res, 200, "Two-factor authentication is on");
+  sendResponse(res, 200, "Two-factor authentication is on. Save your backup codes: they're shown only once.", { backupCodes: backup.codes });
 });
 
 // Turning it off needs the password and a current code
@@ -192,13 +237,30 @@ export const disableMfa = catchAsync(async (req, res, next) => {
   if (!user?.mfaEnabled) return next(new ApiError(400, "Two-factor authentication is not on"));
 
   const passwordOk = typeof user.password === "string" && (await bcrypt.compare(String(password || ""), user.password));
-  if (!passwordOk || !verifyTotp(user.mfaSecret, code)) {
+  // A backup code works too, for someone who lost the phone with the authenticator app
+  if (!passwordOk || !(verifyTotp(user.mfaSecret, code) || (await useBackupCode(user._id, code)))) {
     return next(new ApiError(401, "Password or code is incorrect"));
   }
 
-  await User.updateOne({ _id: user._id }, { $set: { mfaEnabled: false, mfaSecret: null, mfaPendingSecret: null } });
+  await User.updateOne({ _id: user._id }, { $set: { mfaEnabled: false, mfaSecret: null, mfaPendingSecret: null, mfaBackupCodes: [], mfaBackupCodesAt: null } });
   await recordAudit({ action: "auth.mfa_disable", entityType: "user", entityId: user._id, req });
   sendResponse(res, 200, "Two-factor authentication is off");
+});
+
+// GET /mfa/backup-codes — how many backup codes are left (never the codes themselves)
+export const backupCodesStatus = catchAsync(async (req, res) => {
+  sendResponse(res, 200, "Backup codes", await backupCodesLeft(req.user.userid));
+});
+
+// POST /mfa/backup-codes { code } — a new set of backup codes (the old ones stop working)
+export const regenerateBackupCodes = catchAsync(async (req, res, next) => {
+  const user = await User.findById(req.user.userid).select("+mfaSecret");
+  if (!user?.mfaEnabled) return next(new ApiError(400, "Turn on two-factor authentication first"));
+  if (!verifyTotp(user.mfaSecret, req.body?.code)) return next(new ApiError(401, "Enter a current code from your authenticator app"));
+  const backup = newBackupCodes(user._id);
+  await User.updateOne({ _id: user._id }, { $set: { mfaBackupCodes: backup.stored, mfaBackupCodesAt: new Date() } });
+  await recordAudit({ action: "auth.mfa_backup_regenerate", entityType: "user", entityId: user._id, req });
+  sendResponse(res, 200, "New backup codes. The old ones no longer work.", { backupCodes: backup.codes });
 });
 
 // Controller to request password reset (email-based)
@@ -223,6 +285,12 @@ export const forgotPassword = catchAsync(async (req, res, next) => {
   }
   const user = await withoutTenantScope(() => User.findOne(query).sort({ updatedAt: -1 }));
   if (!user) return genericResponse();
+
+  // Never chose a password (invited, or bought without one): a fresh invitation, not a reset
+  if (["pending", "expired"].includes(inviteStatus(user))) {
+    await issueInvite(user._id, { reason: "activation", req });
+    return genericResponse();
+  }
 
   // Generate secure reset token
   const resetToken = crypto.randomBytes(32).toString("hex");
@@ -259,9 +327,6 @@ export const resetPassword = catchAsync(async (req, res, next) => {
   if (!token || !password) {
     return next(new ApiError(400, "Token and new password are required"));
   }
-  if (typeof password !== "string" || password.length < 8) {
-    return next(new ApiError(400, "Password should have a minimum length of 8"));
-  }
 
   const hashedToken = crypto
     .createHash("sha256")
@@ -276,6 +341,7 @@ export const resetPassword = catchAsync(async (req, res, next) => {
   if (!user) {
     return next(new ApiError(400, "Invalid or expired password reset token"));
   }
+  assertStrongPassword(password, user);
 
   user.password = password; // hashing handled in model middleware
   user.resetPasswordToken = undefined;
@@ -292,3 +358,78 @@ export const resetPassword = catchAsync(async (req, res, next) => {
   sendResponse(res, 200, "Password reset successful");
 });
 
+
+// ---------------------------------------------------------------- INVITATIONS
+
+const INVALID_INVITE = "This link is invalid, already used or expired. Ask for a new invitation, or use Forgot password on the sign-in page.";
+
+// GET /api/user/invite/:token — who the invitation is for (the page shows it before they choose a password)
+export const getInvite = catchAsync(async (req, res, next) => {
+  const user = await findByInviteToken(req.params.token);
+  if (!user) return next(new ApiError(404, INVALID_INVITE));
+  const org = await withoutTenantScope(() => Organization.findById(user.tenantId).select("name").lean());
+  sendResponse(res, 200, "Invitation", {
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    organization: org?.name || null,
+    expiresAt: user.invite.expiresAt,
+  });
+});
+
+// POST /api/user/invite/:token { password } — chooses the password, uses up the link, signs them in
+export const acceptInvite = catchAsync(async (req, res, next) => {
+  const user = await findByInviteToken(req.params.token);
+  if (!user) return next(new ApiError(404, INVALID_INVITE));
+  const { password } = req.body || {};
+  assertStrongPassword(password, user);
+
+  const now = new Date();
+  user.password = password; // hashed by the model
+  user.invite.tokenHash = null;
+  user.invite.acceptedAt = now;
+  user.mustChangePassword = false;
+  user.isDefaultPassword = false;
+  await user.save();
+  // Any session from before (there shouldn't be one) ends
+  await withoutTenantScope(() => User.updateOne({ _id: user._id }, { $inc: { tokenVersion: 1 }, $set: { emailVerifiedAt: now } }));
+
+  await recordAudit({ action: "user.invite_accepted", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: user._id, actorRole: user.role, entityLabel: user.email, req });
+
+  const fresh = await withoutTenantScope(() => User.findById(user._id));
+  if (fresh.isActive === false) {
+    return sendResponse(res, 200, "Password set. Your account is not active yet; your organization will let you know.", { signedIn: false });
+  }
+  const session = await issueSession(req, res, fresh);
+  await recordAudit({ action: "auth.login", entityType: "user", entityId: fresh._id, tenantId: fresh.tenantId, actorId: fresh._id, actorRole: fresh.role, req, meta: { via: "invitation" } });
+  sendResponse(res, 200, "Welcome! Your password is set.", { signedIn: true, user: toPublicUser(fresh), token: session.token });
+});
+
+/**
+ * POST /api/user/:userId/invite — sends a new link (the old one stops working). For accounts whose
+ * owner never chose a password: the organization, the platform admin, or whoever invited them.
+ * Accounts still on an old emailed temporary password are moved to an invitation too.
+ */
+export const resendInvite = catchAsync(async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.userId)) return next(new ApiError(400, "Invalid user"));
+  const target = await User.findOne({ _id: req.params.userId, isDeleted: { $ne: true } }).select("name email role tenantId invite isDefaultPassword");
+  if (!target) return next(new ApiError(404, "User not found"));
+
+  const isOrg = ["admin", "company"].includes(req.user.role);
+  const invitedByMe = String(target.invite?.invitedBy || "") === String(req.user.userid);
+  if (!isOrg && !invitedByMe) return next(new ApiError(403, "Only your organization or whoever added this person can invite them again"));
+
+  const status = inviteStatus(target);
+  const onTemporaryPassword = !status && target.isDefaultPassword;
+  if (!["pending", "expired"].includes(status) && !onTemporaryPassword) {
+    return next(new ApiError(409, "This person has already chosen a password. They can use Forgot password."));
+  }
+  if (onTemporaryPassword) {
+    // Retire the emailed temporary password: from now on only the link gets them in
+    target.password = unusablePassword();
+    await target.save();
+  }
+
+  const invite = await issueInvite(target._id, { invitedBy: req.user.staff?.id || req.user.userid, reason: target.role === "customer" ? "account" : target.invite?.reason || "account", req });
+  sendResponse(res, 200, invite.emailed ? `Invitation sent to ${target.email}` : "Invitation link ready to share", { invite });
+});

@@ -4,6 +4,7 @@
  *
  *   GET /api/public/pricing/:code     plans, prices per billing cycle (with GST), features
  *   GET /api/public/pricing-widget.js drop-in script that draws that pricing on any website
+ *   GET /api/public/checkout/:licenseId one plan for Licentic's hosted checkout page (/buy/:licenseId)
  *
  * :code is the product's code from the Products page (e.g. GEOTRACK_X3QS) or its id.
  * Prices are computed exactly as checkout computes them (services/pricing.service.js), so a
@@ -16,6 +17,7 @@ import mongoose from "mongoose";
 import Product from "../models/product.model.js";
 import LicenseType from "../models/licenseType.model.js";
 import License from "../models/license.model.js";
+import Organization from "../models/organization.model.js";
 import ApiError from "../utils/ApiError.js";
 import catchAsync from "../utils/catchAsync.js";
 import { BILLING_CYCLES, GST_RATE, getPlanUserLimit, priceForCycle, withGst, round2 } from "../services/pricing.service.js";
@@ -64,6 +66,46 @@ const describeFeatures = (plan, registry) => {
   return out;
 };
 
+// Licentic's own checkout page for a pool (FRONTEND_URL is the dashboard's address)
+const checkoutUrlFor = (pool) => {
+  const base = String(process.env.FRONTEND_URL || "").replace(/\/+$/, "");
+  return base && pool ? `${base}/buy/${pool._id}` : null;
+};
+
+// One plan as websites and the checkout page see it: price per cycle (with GST) and features
+const presentPlan = (plan, pool, registry) => {
+  const users = getPlanUserLimit(plan);
+  const cycles = {};
+  for (const cycle of BILLING_CYCLES) {
+    const price = priceForCycle(plan, cycle, users);
+    const taxed = withGst(price.subtotal);
+    cycles[cycle] = {
+      months: MONTHS[cycle],
+      discountPct: price.discountPct,
+      beforeDiscount: price.base,
+      subtotal: taxed.subtotal,
+      gst: taxed.gst,
+      total: taxed.total,
+      perMonth: round2(taxed.subtotal / MONTHS[cycle]),
+    };
+  }
+  const available = !!pool && pool.remainingUnits > 0;
+  return {
+    id: plan._id,
+    name: plan.name,
+    unitPrice: plan.price?.amount ?? 0,
+    priceUnit: plan.price?.priceUnit || "per_user_per_month",
+    users,
+    free: (plan.price?.amount ?? 0) === 0,
+    cycles,
+    features: describeFeatures(plan, registry),
+    available,
+    licenseId: pool?._id || null, // what a product backend passes to POST /api/lms/purchase-license
+    checkoutUrl: available ? checkoutUrlFor(pool) : null, // Licentic's hosted checkout for this plan
+    updatedAt: plan.updatedAt,
+  };
+};
+
 const findProduct = (code) => {
   const raw = String(code || "").trim();
   if (!raw || raw.length > 60) return null;
@@ -94,37 +136,7 @@ export const getPublicPricing = catchAsync(async (req, res) => {
   }
 
   const rows = plans
-    .map((plan) => {
-      const users = getPlanUserLimit(plan);
-      const cycles = {};
-      for (const cycle of BILLING_CYCLES) {
-        const price = priceForCycle(plan, cycle, users);
-        const taxed = withGst(price.subtotal);
-        cycles[cycle] = {
-          months: MONTHS[cycle],
-          discountPct: price.discountPct,
-          beforeDiscount: price.base,
-          subtotal: taxed.subtotal,
-          gst: taxed.gst,
-          total: taxed.total,
-          perMonth: round2(taxed.subtotal / MONTHS[cycle]),
-        };
-      }
-      const pool = poolFor.get(String(plan._id));
-      return {
-        id: plan._id,
-        name: plan.name,
-        unitPrice: plan.price?.amount ?? 0,
-        priceUnit: plan.price?.priceUnit || "per_user_per_month",
-        users,
-        free: (plan.price?.amount ?? 0) === 0,
-        cycles,
-        features: describeFeatures(plan, registry),
-        available: !!pool && pool.remainingUnits > 0,
-        licenseId: pool?._id || null, // what a product backend passes to POST /api/lms/purchase-license
-        updatedAt: plan.updatedAt,
-      };
-    })
+    .map((plan) => presentPlan(plan, poolFor.get(String(plan._id)), registry))
     // Cheapest first
     .sort((a, b) => a.cycles.monthly.subtotal - b.cycles.monthly.subtotal || a.name.localeCompare(b.name));
 
@@ -137,6 +149,38 @@ export const getPublicPricing = catchAsync(async (req, res) => {
     cycles: BILLING_CYCLES,
     plans: rows,
     updatedAt: rows.reduce((max, p) => (p.updatedAt && new Date(p.updatedAt) > max ? new Date(p.updatedAt) : max), new Date(0)),
+  });
+});
+
+/**
+ * GET /api/public/checkout/:licenseId — what Licentic's hosted checkout page shows: the plan,
+ * its prices for every cycle and who sells it. Only an organization's own pools with units left.
+ */
+export const getCheckoutPlan = catchAsync(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.licenseId)) throw new ApiError(404, "This plan isn't available");
+  const pool = await withoutTenantScope(() =>
+    License.findOne({ _id: req.params.licenseId, parentLicenseId: null, status: { $nin: ["revoked", "suspended", "expired"] } })
+      .select("licenseTypeId productId remainingUnits tenantId")
+      .lean()
+  );
+  if (!pool) throw new ApiError(404, "This plan isn't available");
+  const [plan, product, registry, org] = await Promise.all([
+    withoutTenantScope(() => LicenseType.findById(pool.licenseTypeId).lean()),
+    withoutTenantScope(() => Product.findById(pool.productId).select("name description category productId").lean()),
+    getFeatureRegistryDoc(pool.productId),
+    withoutTenantScope(() => Organization.findById(pool.tenantId).select("name legalName").lean()),
+  ]);
+  if (!plan || !product) throw new ApiError(404, "This plan isn't available");
+
+  res.setHeader("Cache-Control", "no-store");
+  res.status(200).json({
+    success: true,
+    seller: org?.legalName || org?.name || null,
+    product: { code: product.productId, name: product.name, description: product.description || null, category: product.category || null },
+    currency: "INR",
+    gstRate: Math.round(GST_RATE * 100),
+    cycles: BILLING_CYCLES,
+    plan: presentPlan(plan, pool, registry),
   });
 });
 
