@@ -1,5 +1,6 @@
 // Allocating licenses down the distribution chain
 import { fulfilStockRequest } from "../stockRequest.controller.js";
+import { assertCustomerReachable } from "../../services/partnerScope.service.js";
 import licenseModel from "../../models/license.model.js";
 import ApiError from "../../utils/ApiError.js";
 import sendResponse from "../../utils/ApiResponse.js";
@@ -118,6 +119,11 @@ console.log("BILLING PERIOD:", billingPeriod);
       return next(
         new ApiError(400, "Customer can only receive exactly 1 unit")
       );
+    }
+
+    // A partner can't take over another partner's customer
+    if (toRole === "customer" && ["distributor", "channel_partner"].includes(fromRole)) {
+      await assertCustomerReachable(currentUser, newOwnerId);
     }
 
     if (parent.remainingUnits < units) {

@@ -71,7 +71,7 @@ export default function CheckoutPage() {
         return;
       }
 
-      const { data: order } = await API.post("/api/payment/create-order", { userId: info.userId, licenseId, billingCycle: cycle });
+      const { data: order } = await API.post("/api/payment/create-order", { userId: info.userId, licenseId, billingCycle: cycle, checkoutPass: info.checkoutPass });
       const paid = await openCheckout({
         order,
         description: `${data.product.name} · ${data.plan.name} (${CYCLE_LABEL[cycle]})`,

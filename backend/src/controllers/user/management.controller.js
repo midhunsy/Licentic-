@@ -8,6 +8,7 @@ import ApiError from "../../utils/ApiError.js";
 import { withTransaction } from "../../utils/transaction.js";
 import { deactivateCustomer, restoreCustomerLicenses, afterCustomerRestored, deletionBlockers } from "./lifecycle.controller.js";
 import licenseModel from "../../models/license.model.js";
+import { partnerNetwork } from "../../services/partnerScope.service.js";
 import { sendAccountDeactivationEmail, sendAccountReactivationEmail, sendCompanyUserDeactivationNotificationEmail, sendCompanyUserReactivationNotificationEmail } from "../../services/email/email.service.js";
 
 export const getBelowRoleUsers = catchAsync(async (req, res, next) => {
@@ -49,10 +50,15 @@ export const getBelowRoleUsers = catchAsync(async (req, res, next) => {
   }
 
   // Fetch users with roles below the requesting user's role (exclude deleted)
+  // Partners: only their own people, and only the fields a picker needs
+  const isPartner = ["distributor", "channel_partner"].includes(requestingUser.role);
   const users = await User.find({
     role: { $in: belowRoles },
     isDeleted: { $ne: true }, // Exclude deactivated users
-  }).select("-password -__v").sort({createdAt: -1});
+    ...(isPartner ? { _id: { $in: [...(await partnerNetwork(requestingUser))] } } : {}),
+  })
+    .select(isPartner ? "name email role orgName createdAt isActive parentDistributor" : "-password -__v")
+    .sort({ createdAt: -1 });
 
   sendResponse(res, 200, "Users retrieved successfully", {
     count: users.length,
@@ -90,6 +96,10 @@ export const getRoleUsers = catchAsync(async (req, res, next) => {
     filter.role = "customer";
   } else {
     return next(new ApiError(403, "You don't have permission to allocate licenses"));
+  }
+  // A partner sees only their own channel partners and customers, never another partner's
+  if (["distributor", "channel_partner"].includes(currentUser.role)) {
+    filter._id = { $in: [...(await partnerNetwork(currentUser))] };
   }
 
   console.log("🔍 Query filter:", JSON.stringify(filter));

@@ -65,6 +65,7 @@ export const createUser = catchAsync(async (req, res, next) => {
     tenantId,
     ...(stateCode ? { stateCode } : {}),
     ...(parentDistributor ? { parentDistributor } : {}),
+    ...(req.user ? { addedBy: req.user.staff?.id || req.user.userid } : {}),
   });
 
   await recordAudit({ action: "user.create", entityType: "user", entityId: user._id, tenantId, after: { role, email: user.email } });

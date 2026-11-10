@@ -14,6 +14,7 @@ import { projectKeyFromProduct, normalizeEmail } from "../../utils/projectScope.
 import { priceForCycle, withGst, round2, GST_RATE } from "../../services/pricing.service.js";
 import { recordAudit } from "../../services/audit.service.js";
 import { issueInvite, unusablePassword } from "../../services/invite.service.js";
+import { signCheckoutPass } from "../../middleware/checkoutAccess.middleware.js";
 
 // PURCHASE_PRICE_CHECK: "warn" (default) records a product site that charges a different price;
 // "enforce" refuses the purchase; "off" skips the check
@@ -438,6 +439,7 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
         licenseType: parentLicense.licenseTypeId.name,
         email: user.email,
         orderId: existingPendingTransaction.orderId,
+        checkoutPass: signCheckoutPass(user._id, parentLicense._id),
         billingCycle: existingPendingTransaction.billingCycle
       }
     });
@@ -492,6 +494,8 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
       licenseType: parentLicense.licenseTypeId.name,
       email: user.email,
       orderId: transaction.orderId,
+      // Lets Licentic's checkout page start the payment for this purchase (see checkoutAccess)
+      checkoutPass: signCheckoutPass(user._id, parentLicense._id),
       billingCycle: transaction.billingCycle
     }
   });

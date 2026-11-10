@@ -1224,8 +1224,12 @@ const run = async () => {
   );
   const staffDash = await call("GET", "/api/dashboard/overview", { token: staffToken });
   check("Staff: reports module allowed", staffDash.status === 200, `got ${staffDash.status}`);
-  const staffProducts = await call("GET", "/api/licenseType", { token: staffToken });
-  check("Staff: a module they weren't given is refused (403)", staffProducts.status === 403, `got ${staffProducts.status}`);
+  const staffProducts = await call("POST", "/api/licenseType/create", { token: staffToken, body: { name: "Staff Plan" } });
+  const staffUsers = await call("GET", "/api/user/active", { token: staffToken });
+  check("Staff: sections they weren't given are refused (403)", staffProducts.status === 403 && staffUsers.status === 403, `${staffProducts.status}/${staffUsers.status}`);
+  const staffPlans = await call("GET", "/api/licenseType", { token: staffToken });
+  const staffPicker = await call("GET", "/api/user/role-users", { token: staffToken });
+  check("Staff: with Licenses they can read the plan list and the allocation recipients", staffPlans.status === 200 && staffPicker.status === 200, `${staffPlans.status}/${staffPicker.status}`);
   const staffProductList = await call("GET", "/api/product", { token: staffToken });
   check("Staff: every staff member can read the product list (filter)", staffProductList.status === 200, `got ${staffProductList.status}`);
   const staffProductCreate = await call("POST", "/api/product/create", { token: staffToken, body: { name: "Staff Product" } });
@@ -2071,7 +2075,15 @@ const run = async () => {
     check("Checkout: a customer's own license or a bad link isn't sold (404)", notPool.status === 404 && junk.status === 404, `${notPool.status}/${junk.status}`);
     const hcEmail = `hosted${stamp}@example.com`;
     const hcStart = await call("POST", "/api/lms/purchase-license", { body: { name: "Hosted Buyer", email: hcEmail, licenseId: plan?.licenseId, billingCycle: "yearly", password: "Hosted@12345" } });
-    const hcOrder = await call("POST", "/api/payment/create-order", { body: { userId: hcStart.json?.data?.userId, licenseId: plan?.licenseId, billingCycle: "yearly" } });
+    const noPass = await call("POST", "/api/payment/create-order", { body: { userId: hcStart.json?.data?.userId, licenseId: plan?.licenseId, billingCycle: "yearly" } });
+    const injected = await call("POST", "/api/payment/create-order", { body: { userId: { $ne: null }, licenseId: plan?.licenseId, billingCycle: "yearly", checkoutPass: hcStart.json?.data?.checkoutPass } });
+    const wrongPass = await call("POST", "/api/payment/create-order", { body: { userId: custId, licenseId: plan?.licenseId, billingCycle: "yearly", checkoutPass: hcStart.json?.data?.checkoutPass } });
+    check(
+      "Security: create-order needs the key, the customer's sign-in or a checkout pass for that same purchase; crafted ids are refused",
+      noPass.status === 401 && injected.status === 400 && wrongPass.status === 401 && !!hcStart.json?.data?.checkoutPass,
+      `${noPass.status}/${injected.status}/${wrongPass.status}`
+    );
+    const hcOrder = await call("POST", "/api/payment/create-order", { body: { userId: hcStart.json?.data?.userId, licenseId: plan?.licenseId, billingCycle: "yearly", checkoutPass: hcStart.json?.data?.checkoutPass } });
     const hcPaid = await webhook("payment.captured", { id: `pay_hosted_${stamp}`, order_id: hcOrder.json?.orderId, status: "captured", amount: hcOrder.json?.amountInPaise });
     const hcLogin = await call("POST", "/api/user/login", { body: { email: hcEmail, password: "Hosted@12345" } });
     check(
@@ -2282,7 +2294,8 @@ const run = async () => {
     const broke = await call("POST", "/api/user/register", { token: orgTok, body: { name: "Broke Partner", email: `broke${stamp}@example.com`, password: "Broke@12345", role: "channel_partner" } });
     const brokeTok = (await call("POST", "/api/user/login", { body: { email: `broke${stamp}@example.com`, password: "Broke@12345" } })).json?.token;
     const rootPre = (await call("GET", `/api/license/${rootId}`, { token: orgTok })).json?.license;
-    const empty = await call("POST", "/api/wallet/activate", { token: brokeTok, body: { customerId: wcId, licenseTypeId: planId, billingCycle: "yearly" } });
+    const brokeCust = await call("POST", "/api/auth/register", { token: brokeTok, body: { name: "Broke Customer", email: `brokecust${stamp}@example.com`, role: "customer" } });
+    const empty = await call("POST", "/api/wallet/activate", { token: brokeTok, body: { customerId: brokeCust.json?.user?._id, licenseTypeId: planId, billingCycle: "yearly" } });
     const rootPost = (await call("GET", `/api/license/${rootId}`, { token: orgTok })).json?.license;
     check("Wallet: without enough credit nothing happens: no license, no stock moved (402)", broke.status === 201 && empty.status === 402 && rootPost?.remainingUnits === rootPre?.remainingUnits, `${empty.status} ${empty.json?.message} ${rootPre?.remainingUnits}->${rootPost?.remainingUnits}`);
 
@@ -2418,6 +2431,64 @@ const run = async () => {
     const ownAct = await call("GET", "/api/activity?category=user.", { token: orgTok });
     const acts = (ownAct.json?.entries || []).map((e) => e.action);
     check("Invite: sending, re-sending and accepting invitations are in the activity log", ["user.invite_sent", "user.invite_resent", "user.invite_accepted"].every((a) => acts.includes(a)), acts.slice(0, 15).join(","));
+  }
+
+  // ---------------------------------------------------------------- PARTNER PRIVACY: partners see only their own people
+  {
+    const orgTok = companyToken3;
+    const cpTok = (await call("POST", "/api/user/login", { body: { email: cpEmail, password: SEED_PW } })).json?.token;
+    const distTok = (await call("POST", "/api/user/login", { body: { email: distEmail, password: SEED_PW } })).json?.token;
+    const root = (await call("GET", `/api/license/${rootId}`, { token: orgTok })).json?.license;
+    const planId = String(root?.licenseTypeId?._id || root?.licenseTypeId || "");
+
+    // Another channel partner with a customer of their own
+    const otherCp = await call("POST", "/api/auth/register", { token: orgTok, body: { name: "Other Partner", email: `othercp${stamp}@example.com`, password: "OtherCp#2026x", role: "channel_partner", parentDistributor: distId } });
+    const otherTok = (await call("POST", "/api/user/login", { body: { email: `othercp${stamp}@example.com`, password: "OtherCp#2026x" } })).json?.token;
+    const theirCust = await call("POST", "/api/auth/register", { token: otherTok, body: { name: "Their Customer", email: `theircust${stamp}@example.com`, role: "customer" } });
+    const theirPool = (await call("POST", "/api/license/allocate", { token: orgTok, body: { licenseId: rootId, newOwnerId: otherCp.json?.user?._id, units: 1, billingPeriod: "yearly" } })).json?.allocatedLicense?._id;
+    const theirLic = await call("POST", "/api/license/allocate", { token: otherTok, body: { licenseId: theirPool, newOwnerId: theirCust.json?.user?._id, units: 1, billingPeriod: "yearly" } });
+
+    const orgOnly = await call("POST", "/api/auth/register", { token: orgTok, body: { name: "Org Direct", email: `orgdirect${stamp}@example.com`, role: "customer" } });
+    const mine = await call("POST", "/api/auth/register", { token: cpTok, body: { name: "My Own Customer", email: `myown${stamp}@example.com`, role: "customer" } });
+
+    const cpRoleUsers = (await call("GET", "/api/user/role-users", { token: cpTok })).json?.users || [];
+    const cpBelow = (await call("GET", "/api/user/below-role-users", { token: cpTok })).json?.users || [];
+    const emails = (list) => new Set(list.map((u) => u.email));
+    const a = emails(cpRoleUsers);
+    const b = emails(cpBelow);
+    check(
+      "Privacy: a channel partner's customer list shows their own customers, not another partner's or the organization's",
+      theirLic.status === 201 && a.has(`myown${stamp}@example.com`) && !a.has(`theircust${stamp}@example.com`) && !a.has(`orgdirect${stamp}@example.com`) && b.has(`myown${stamp}@example.com`) && !b.has(`theircust${stamp}@example.com`),
+      `${theirLic.status} roleUsers=${cpRoleUsers.length} below=${cpBelow.length}`
+    );
+    check("Privacy: the partner list leaves out private fields", cpBelow.every((u) => !("password" in u) && !("mfaSecret" in u) && !("ownedLicenseId" in u)), Object.keys(cpBelow[0] || {}).join(","));
+    const distUsers = emails((await call("GET", "/api/user/role-users", { token: distTok })).json?.users || []);
+    check("Privacy: a distributor sees their channel partners and those partners' customers", distUsers.has(`othercp${stamp}@example.com`) && distUsers.has(`theircust${stamp}@example.com`) && !distUsers.has(`orgdirect${stamp}@example.com`), `n=${distUsers.size}`);
+
+    const cpPool = (await call("POST", "/api/license/allocate", { token: orgTok, body: { licenseId: rootId, newOwnerId: cpId, units: 2, billingPeriod: "yearly" } })).json?.allocatedLicense?._id;
+    const steal = await call("POST", "/api/license/allocate", { token: cpTok, body: { licenseId: cpPool, newOwnerId: theirCust.json?.user?._id, units: 1, billingPeriod: "yearly" } });
+    const unclaimed = await call("POST", "/api/license/allocate", { token: cpTok, body: { licenseId: cpPool, newOwnerId: orgOnly.json?.user?._id, units: 1, billingPeriod: "yearly" } });
+    check("Privacy: a partner can't give a license to another partner's customer (403), but can serve a customer nobody serves yet", steal.status === 403 && unclaimed.status === 201, `${steal.status}/${unclaimed.status}`);
+
+    // Extra users from the wallet
+    await call("PUT", "/api/wallet/settings", { token: orgTok, body: { enabled: true, scope: "all", reversalDays: 3 } });
+    const act = await call("POST", "/api/wallet/activate", { token: cpTok, body: { customerId: mine.json?.user?._id, licenseTypeId: planId, billingCycle: "yearly" } });
+    const licId = act.json?.allocatedLicense?._id;
+    const before = (await call("GET", "/api/wallet/me", { token: cpTok })).json?.balance;
+    const quote = await call("GET", `/api/wallet/extra-users/quote?licenseId=${licId}&additionalUsers=3`, { token: cpTok });
+    const zero = await call("GET", `/api/wallet/extra-users/quote?licenseId=${licId}&additionalUsers=0`, { token: cpTok });
+    const add = await call("POST", "/api/wallet/extra-users", { token: cpTok, body: { licenseId: licId, additionalUsers: 3 } });
+    const after = (await call("GET", "/api/wallet/me", { token: cpTok })).json?.balance;
+    const detail = await call("GET", `/api/reports/licenses/${licId}`, { token: orgTok });
+    const q = quote.json?.quote;
+    check(
+      "Wallet: a partner adds users to their customer's license; the prorated price comes off the wallet",
+      act.status === 201 && quote.status === 200 && zero.status === 400 && add.status === 200 && q?.newLimit === q?.currentLimit + 3 && Math.abs(before - after - q.subtotal) < 0.01 && detail.json?.license?.users?.limit === q.newLimit,
+      `${act.status}/${quote.status}/${zero.status}/${add.status} ${JSON.stringify(q)} ${before}->${after} limit=${JSON.stringify(detail.json?.license?.users || detail.json?.users)}`
+    );
+    const otherAdd = await call("POST", "/api/wallet/extra-users", { token: otherTok, body: { licenseId: licId, additionalUsers: 1 } });
+    check("Wallet: another partner can't add users to that customer (403)", otherAdd.status === 403, `got ${otherAdd.status}`);
+    await call("PUT", "/api/wallet/settings", { token: orgTok, body: { enabled: false } });
   }
 
   // ---------------------------------------------------------------- SUMMARY

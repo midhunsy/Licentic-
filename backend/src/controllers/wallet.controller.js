@@ -23,6 +23,8 @@ import { sendWalletLowBalanceEmail } from "../services/email/email.service.js";
 import { allocationHandler } from "./license/allocation.controller.js";
 import { razorpay } from "./payment/shared.js";
 import { calculateUpgradeCredit } from "../utils/planComparison.js";
+import { quoteExtraUsers, applyExtraUsers } from "../services/seats.service.js";
+import { licenseUnderPartner } from "../services/partnerScope.service.js";
 import { withTransaction, afterCommit } from "../utils/transaction.js";
 import { withoutTenantScope } from "../utils/tenantPlugin.js";
 import sendResponse from "../utils/ApiResponse.js";
@@ -210,7 +212,7 @@ export const walletOverview = catchAsync(async (req, res) => {
         $group: {
           _id: "$partnerId",
           bought: { $sum: { $cond: [{ $eq: ["$type", "topup"] }, "$amount", 0] } },
-          spent: { $sum: { $cond: [{ $in: ["$type", ["activation", "renewal", "upgrade"]] }, { $multiply: ["$amount", -1] }, 0] } },
+          spent: { $sum: { $cond: [{ $in: ["$type", ["activation", "renewal", "upgrade", "seats"]] }, { $multiply: ["$amount", -1] }, 0] } },
           reversed: { $sum: { $cond: [{ $eq: ["$type", "reversal"] }, "$amount", 0] } },
           activations: { $sum: { $cond: [{ $and: [{ $in: ["$type", ["activation", "renewal", "upgrade"]] }, { $eq: ["$reversedAt", null] }] }, 1, 0] } },
           lastAt: { $max: "$createdAt" },
@@ -572,4 +574,66 @@ export const reverseActivation = withTransaction(async (req, res, next, session)
   await recordAudit({ action: "wallet.reversed", entityType: "license", entityId: license._id, tenantId: entry.tenantId, entityLabel: entry.planName, after: { amount: -entry.amount, balance: back.balanceAfter }, subjectUserIds: [entry.partnerId, license.ownerUserId], req });
   afterCommit(res, () => emitLicenseEvent("license.revoked", license._id, { reason: "wallet_reversal" }));
   sendResponse(res, 200, `₹${(-entry.amount).toLocaleString("en-IN")} back in the wallet`, { balance: back.balanceAfter });
+});
+
+// A customer license of this partner's, with its plan, for adding users
+const partnerLicense = async (req, licenseId, session = null) => {
+  if (!oid(licenseId)) throw new ApiError(400, "Choose the customer's license");
+  const license = await License.findById(licenseId).populate("licenseTypeId").populate("productId", "name").populate("ownerUserId", "name email role").session(session);
+  if (!license || license.ownerUserId?.role !== "customer") throw new ApiError(404, "License not found");
+  const partner = { _id: req.user.userid, role: req.user.role };
+  if (!(await licenseUnderPartner(partner, license))) throw new ApiError(403, "This license isn't one of your customers'");
+  return license;
+};
+
+// GET /api/wallet/extra-users/quote?licenseId=&additionalUsers= — what adding users would take from the wallet
+export const quoteExtraUsersFromWallet = catchAsync(async (req, res) => {
+  await loadPartner(req);
+  const license = await partnerLicense(req, req.query.licenseId);
+  const quote = quoteExtraUsers(license, req.query.additionalUsers);
+  sendResponse(res, 200, "Quote", {
+    quote,
+    license: { id: license._id, licenseKey: license.licenseKey, customer: license.ownerUserId?.name, product: license.productId?.name, plan: license.licenseTypeId?.name, endDate: license.endDate },
+  });
+});
+
+/**
+ * POST /api/wallet/extra-users — { licenseId, additionalUsers }: raises the customer's user limit
+ * until the license ends, paid from the wallet at the same price as buying them online.
+ */
+export const addExtraUsers = withTransaction(async (req, res, next, session) => {
+  const { tenantId, settings, partner } = await loadPartner(req, session);
+  const license = await partnerLicense(req, req.body?.licenseId, session);
+  const quote = quoteExtraUsers(license, req.body?.additionalUsers);
+
+  const entry = await postEntry({
+    tenantId,
+    partner,
+    type: "seats",
+    amount: -quote.subtotal,
+    key: `seats:${license._id}:${quote.newLimit}`,
+    creditLimit: creditLimitFor(settings, partner._id),
+    licenseId: license._id,
+    customerId: license.ownerUserId?._id,
+    productId: license.productId?._id,
+    planName: license.licenseTypeId?.name,
+    note: `${quote.additionalUsers} extra user${quote.additionalUsers === 1 ? "" : "s"} (${quote.currentLimit} to ${quote.newLimit}) for ${quote.remainingDays} days`,
+    createdBy: partner._id,
+    session,
+  });
+  await applyExtraUsers(license, quote, session);
+
+  await recordAudit({
+    action: "wallet.seats",
+    entityType: "license",
+    entityId: license._id,
+    tenantId,
+    entityLabel: `${license.ownerUserId?.name} · ${license.licenseTypeId?.name}`,
+    before: { userLimit: quote.currentLimit },
+    after: { userLimit: quote.newLimit, amount: quote.subtotal, balance: entry.balanceAfter },
+    subjectUserIds: [license.ownerUserId?._id],
+    req,
+  });
+  afterCommit(res, () => emitLicenseEvent("license.seats_changed", license._id, { previousUserLimit: quote.currentLimit, newUserLimit: quote.newLimit, reason: "wallet" }));
+  sendResponse(res, 200, `${quote.additionalUsers} user${quote.additionalUsers === 1 ? "" : "s"} added; ${license.ownerUserId?.name} now has ${quote.newLimit}`, { quote, balance: entry.balanceAfter });
 });

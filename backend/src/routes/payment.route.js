@@ -1,5 +1,6 @@
 import express from "express";
-import { protect, restrictTo, productAuth, transactionAccess } from "../middleware/auth.middleware.js";
+import { protect, restrictTo, productAuth, transactionAccess, identifyCaller } from "../middleware/auth.middleware.js";
+import { checkoutAccess } from "../middleware/checkoutAccess.middleware.js";
 import {
   createOrder,
   verifyPayment,
@@ -15,7 +16,8 @@ import {
 const router = express.Router();
 
 // Create Razorpay Order
-router.post("/create-order", createOrder);
+// A payment can only be started by the product app, the customer, or Licentic checkout
+router.post("/create-order", identifyCaller, checkoutAccess, createOrder);
 
 // Verify successful payment
 router.post("/verify-payment", verifyPayment);

@@ -13,6 +13,8 @@ import {
   startTopUp,
   activateCustomer,
   reverseActivation,
+  quoteExtraUsersFromWallet,
+  addExtraUsers,
 } from "../controllers/wallet.controller.js";
 
 // Partners' prepaid credit: partners use their own wallet, organizations set the terms and oversee
@@ -25,6 +27,8 @@ router.get("/me/entries", partners, myEntries);
 router.get("/catalog", partners, walletCatalog);
 router.post("/top-up", partners, startTopUp);
 router.post("/activate", partners, activateCustomer);
+router.get("/extra-users/quote", partners, quoteExtraUsersFromWallet);
+router.post("/extra-users", partners, addExtraUsers);
 
 const org = restrictTo("admin", "company");
 router.get("/settings", org, getSettings);

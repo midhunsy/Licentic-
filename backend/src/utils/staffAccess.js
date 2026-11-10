@@ -38,6 +38,8 @@ const MODULE_ROUTES = [
   ["/api/heartbeat", "licenses"],
   ["/api/external", "licenses"],
   ["/api/partner-program", "partners"],
+  // The recipient picker on Allocate License belongs with the licenses screens
+  ["/api/user/role-users", "licenses"],
   ["/api/user", "users"],
   ["/api/auth", "users"],
   ["/api/payment", "payments"],
@@ -62,8 +64,8 @@ const SELF_SERVICE = [
   /^\/mfa\/(setup|enable|disable|backup-codes)$/,
 ];
 
-// Reads every staff member needs whatever their modules (the dashboard's product filter)
-const READ_FOR_ALL_STAFF = ["/api/product"];
+// Reads every staff member needs whatever their modules (the dashboard's product and plan filters)
+const READ_FOR_ALL_STAFF = ["/api/product", "/api/licenseType"];
 
 const pathOf = (url) => String(url || "").split("?")[0].replace(/\/+$/, "");
 

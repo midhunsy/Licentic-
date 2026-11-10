@@ -94,3 +94,12 @@ test("password rules: length, letters and numbers, not personal, not common", as
   assert.ok(passwordProblems("meera2026xyz", { email: "meera.shah@example.com" }).some((p) => /name or email/.test(p)));
   assert.ok(passwordProblems("rajeshkumar99", { name: "Rajesh Kumar" }).some((p) => /name or email/.test(p)));
 });
+
+test("request bodies lose database operators at any depth", async () => {
+  const { sanitizeBody } = await import("../../src/middleware/sanitize.middleware.js");
+  const req = { body: { email: { $ne: null }, nested: { list: [{ $gt: "" , ok: 1 }], keep: "x" }, $where: "1" } };
+  let called = false;
+  sanitizeBody(req, {}, () => (called = true));
+  assert.ok(called);
+  assert.deepEqual(req.body, { email: {}, nested: { list: [{ ok: 1 }], keep: "x" } });
+});

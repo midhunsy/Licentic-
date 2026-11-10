@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
-import { Wallet, Plus, UserCheck, Loader2, Download, Undo2, Info, FileText, UserPlus } from "lucide-react";
+import { Wallet, Plus, UserCheck, Loader2, Download, Undo2, Info, FileText, UserPlus, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -168,13 +168,108 @@ function ActivateDialog({ wallet, role, onClose, onDone }) {
   );
 }
 
+// More users on a customer's license, priced for the rest of its term (same as buying them online)
+function ExtraUsersDialog({ wallet, onClose, onDone }) {
+  const [licenses, setLicenses] = useState(null);
+  const [licenseId, setLicenseId] = useState("");
+  const [count, setCount] = useState(1);
+  const [quote, setQuote] = useState(null);
+  const [quoteError, setQuoteError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    API.get("/api/reports/licenses?ownerRole=customer&status=active&limit=100&sort=endDate&order=desc")
+      .then(({ data }) => !cancelled && setLicenses(data.rows || []))
+      .catch(() => !cancelled && setLicenses([]));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Price it as they choose (debounced)
+  useEffect(() => {
+    if (!licenseId || !(Number(count) >= 1)) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      API.get(`/api/wallet/extra-users/quote?licenseId=${licenseId}&additionalUsers=${Number(count)}`)
+        .then(({ data }) => {
+          if (cancelled) return;
+          setQuote(data.quote);
+          setQuoteError(null);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setQuote(null);
+          setQuoteError(err.response?.data?.message || "Can't price this");
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [licenseId, count]);
+
+  const short = quote && quote.subtotal > wallet.balance + (wallet.creditLimit || 0);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const { data } = await API.post("/api/wallet/extra-users", { licenseId, additionalUsers: Number(count) });
+      toast.success(data.message);
+      onDone();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not add users");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Add users to a customer</DialogTitle>
+            <DialogDescription>Priced for the days left on their license, the same as buying them online.</DialogDescription>
+          </DialogHeader>
+          <label className="block text-sm text-gray-700 space-y-1">Customer license
+            <select required className="w-full border rounded-md h-9 px-2 text-sm text-gray-900 bg-white" value={licenseId} onChange={(e) => { setLicenseId(e.target.value); setQuote(null); }}>
+              <option value="">{licenses ? (licenses.length ? "Choose a license…" : "No active customer licenses") : "Loading…"}</option>
+              {(licenses || []).map((l) => (
+                <option key={l.id} value={l.id}>{l.owner?.name} · {l.product?.name} {l.plan?.name}{l.users?.limit ? ` · ${l.users.limit} users` : ""}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm text-gray-700 space-y-1">Users to add
+            <Input type="number" min="1" max="100" required value={count} onChange={(e) => setCount(e.target.value)} />
+          </label>
+          {quoteError && licenseId && <p className="text-xs text-red-700">{quoteError}</p>}
+          {quote && (
+            <div className={`rounded-lg border p-3 text-sm space-y-1 ${short ? "border-red-200 bg-red-50" : "bg-gray-50"}`}>
+              <div className="flex justify-between"><span className="text-gray-600">Users</span><span>{quote.currentLimit} → {quote.newLimit}</span></div>
+              <div className="flex justify-between"><span className="text-gray-600">For the {quote.remainingDays} days left</span><span className="font-semibold">{money(quote.subtotal)}</span></div>
+              <div className="flex justify-between"><span className="text-gray-600">Left after this</span><span>{money(wallet.balance - quote.subtotal)}</span></div>
+              {short && <p className="text-xs text-red-700">Not enough credit. Top up first.</p>}
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={busy || !quote || short}>{busy ? <Loader2 className="animate-spin" /> : <Users />} Add users</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function WalletPage() {
   const { user } = useAuth();
   const [wallet, setWallet] = useState(null);
   const [lines, setLines] = useState(null);
   const [page, setPage] = useState(1);
   const [type, setType] = useState("");
-  const [dialog, setDialog] = useState(null); // "topup" | "activate"
+  const [dialog, setDialog] = useState(null); // "topup" | "activate" | "users"
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
 
@@ -237,6 +332,7 @@ export default function WalletPage() {
         {wallet.enabled && (
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setDialog("topup")}><Plus /> Top up</Button>
+            <Button variant="outline" onClick={() => setDialog("users")}><Users /> Add users</Button>
             <Button onClick={() => setDialog("activate")}><UserCheck /> Activate a customer</Button>
           </div>
         )}
@@ -327,6 +423,7 @@ export default function WalletPage() {
       </Card>
 
       {dialog === "topup" && <TopUpDialog wallet={wallet} onClose={() => setDialog(null)} onDone={() => { setDialog(null); setTimeout(refresh, 1500); }} />}
+      {dialog === "users" && <ExtraUsersDialog wallet={wallet} onClose={() => setDialog(null)} onDone={() => { setDialog(null); refresh(); }} />}
       {dialog === "activate" && <ActivateDialog wallet={wallet} role={user?.role} onClose={() => setDialog(null)} onDone={() => { setDialog(null); refresh(); }} />}
     </div>
   );

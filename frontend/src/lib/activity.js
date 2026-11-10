@@ -62,6 +62,7 @@ const TEXT = {
   "wallet.activation": "activated a customer from the wallet",
   "wallet.renewal": "renewed a customer from the wallet",
   "wallet.upgrade": "upgraded a customer from the wallet",
+  "wallet.seats": "added users to a customer from the wallet",
   "wallet.reversed": "undid a wallet activation",
   "commission.accrued": "earned partner commission on a payment",
   "commission.reversed": "took back commission for a refund",

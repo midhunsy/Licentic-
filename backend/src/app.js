@@ -52,6 +52,7 @@ import { isOriginAllowed } from "./services/corsStore.js";
 import { activityTracker } from "./services/activity.service.js";
 import activityRoutes from "./routes/activity.routes.js";
 import commissionRoutes from "./routes/commission.routes.js";
+import { sanitizeBody } from "./middleware/sanitize.middleware.js";
 import stockRequestRoutes from "./routes/stockRequest.routes.js";
 import walletRoutes from "./routes/wallet.routes.js";
 import { publicCors, getPublicPricing, getPricingWidget, getCheckoutPlan } from "./controllers/publicPricing.controller.js";
@@ -85,6 +86,8 @@ const jsonBody = express.json();
 const largeJsonBody = express.json({ limit: "2mb" });
 app.use((req, res, next) => (req.path === "/api/user/me/background" || req.path === "/api/auth/me/background" ? largeJsonBody : jsonBody)(req, res, next));
 app.use(express.urlencoded({ extended: true }));
+// No database operators ($ne, $gt...) from request bodies reach a query
+app.use(sanitizeBody);
 
 // ==========================================
 // 3️⃣ MIDDLEWARE

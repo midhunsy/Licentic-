@@ -313,6 +313,9 @@ only as a hash, works once and expires after `INVITE_TTL_HOURS`.
 - **Forgot password** on an account that never chose a password sends a new invitation instead of a reset.
 - **Accounts from before this change** that still have an emailed temporary password keep working;
   *Send a new invitation* retires that temporary password.
+- Partners only see their own people: channel partners see the customers under their licenses and
+  the ones they added; distributors also see their channel partners and those partners' customers.
+  A partner can't give a license to another partner's customer.
 - Passwords chosen in the dashboard need 10+ characters, letters and numbers, not the person's name
   or email, and not a common password. Sign-ups from product apps keep their own 8-character minimum.
 
@@ -336,8 +339,10 @@ wallet activations.
 - **Corrections:** every balance change is a statement line that can't be edited. Use Correct, with
   a reason, to put something right.
 - **Commission into the wallet:** when recording a payout, choose *Partner's wallet* as the method.
-- **Not covered yet:** buying extra users from the wallet (customers still pay online), and a
-  partner referral link on Licentic checkout.
+- **Extra users:** *Add users* raises a customer's user limit until their license ends, priced for
+  the days left (the same as buying them online), and takes it from the wallet.
+- **Not covered yet:** a partner referral link on Licentic checkout, and undoing an upgrade or
+  extra users from the wallet (use a correction).
 
 ## 6. Troubleshooting
 

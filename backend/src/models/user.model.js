@@ -86,6 +86,14 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Who added this person from the dashboard (partners only see the people they added or serve)
+    addedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "user",
+      default: null,
+      index: true,
+    },
+
     // For channel partners: link to their parent distributor
     parentDistributor: {
       type: mongoose.Schema.Types.ObjectId,

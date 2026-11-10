@@ -54,7 +54,7 @@ const walletEntrySchema = new Schema(
     partnerId: { type: Schema.Types.ObjectId, ref: "user", required: true },
     type: {
       type: String,
-      enum: ["topup", "activation", "renewal", "upgrade", "reversal", "margin", "adjustment", "refund"],
+      enum: ["topup", "activation", "renewal", "upgrade", "seats", "reversal", "margin", "adjustment", "refund"],
       required: true,
     },
     amount: { type: Number, required: true }, // credit in rupees: + added, - spent

@@ -4,6 +4,7 @@ export const ENTRY_TEXT = {
   activation: "New customer",
   renewal: "Renewal",
   upgrade: "Upgrade",
+  seats: "Extra users",
   reversal: "Undone",
   margin: "Commission",
   adjustment: "Correction",
