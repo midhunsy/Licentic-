@@ -65,7 +65,7 @@ const navLinks = [
   { to: "/activity",            label: "Activity Log",        icon: ScrollText, roles: ["admin","company","distributor","channel_partner","customer"] },
   { to: "/users",               label: "Account Settings",    icon: Settings,   roles: ["company","distributor","channel_partner","staff"] },
   { to: "/security",            label: "Security",            icon: ShieldCheck,roles: ["admin","company","distributor","channel_partner","customer","staff"] },
-  { to: "/settings",            label: "System Settings",     icon: Settings,   roles: ["company"] },
+  { to: "/settings",            label: "System Settings",     icon: Settings,   roles: ["company","admin"] },
 ];
 
 // ─────────────────────────────────────────────────────────────

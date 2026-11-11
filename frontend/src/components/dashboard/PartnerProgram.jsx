@@ -13,7 +13,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import {
+import { Handshake,
   Users, Calendar, MapPin, Filter, X, Eye, Building,
   Phone, Globe, Mail, Briefcase, TrendingUp, UserCheck,
   Clock, CheckCircle2, XCircle, AlertCircle, RefreshCw, Send, Package,
@@ -24,44 +24,14 @@ import { useAuth } from "@/context/AuthContext";
 import { useProductFilter } from "@/context/ProductFilterContext";
 import ActiveProductFilter from "../dashboard/ActiveProductFilter";
 import { effectiveRole } from "@/lib/access";
+import { T } from "./theme";
+import { Card3D } from "./kit";
 
 // ============================================================
 // THEME PALETTE — mirrors PendingRequests exactly
 // ============================================================
-const T = {
-  navy:        "#1B3A5C",
-  navyLight:   "#234B73",
-  blue:        "#0EA5E9",
-  blueDark:    "#0284C7",
-  cyan:        "#22D3EE",
-  cyanSoft:    "#A5F3FC",
-  skyBg:       "#E8F4FA",
-  white:       "#FFFFFF",
-  offWhite:    "#F0F7FB",
-  textDark:    "#0F2A44",
-  textMid:     "#4B6A8A",
-  textLight:   "#8BAAC4",
-  border:      "#D0E3F0",
-  shadow:      "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:    "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowHover: "0 18px 50px -8px rgba(27,58,92,0.28), 0 2px 0 0 rgba(255,255,255,0.35) inset",
-};
 
 // 3D-lift card wrapper
-const Card3D = ({ children, className = "", style = {}, onClick, delay = 0 }) => (
-  <div
-    onClick={onClick}
-    className={`relative rounded-2xl transition-all duration-500 ${onClick ? "cursor-pointer" : ""} ${className}`}
-    style={{
-      background: T.white, border: `1px solid ${T.border}`, boxShadow: T.shadow,
-      transform: "perspective(800px) rotateX(0deg)", animationDelay: `${delay}ms`, ...style,
-    }}
-    onMouseEnter={(e) => { e.currentTarget.style.boxShadow = T.shadowHover; e.currentTarget.style.transform = "perspective(800px) rotateX(1.5deg) translateY(-6px)"; }}
-    onMouseLeave={(e) => { e.currentTarget.style.boxShadow = T.shadow; e.currentTarget.style.transform = "perspective(800px) rotateX(0deg) translateY(0)"; }}
-  >
-    {children}
-  </div>
-);
 
 // Themed pill badge
 const Pill = ({ children, bg, color, borderColor, icon: Icon }) => (
@@ -273,20 +243,20 @@ export default function PartnerProgram() {
       <ActiveProductFilter />
 
       {/* ── Header banner ── */}
-      <div className="rounded-2xl p-6" style={{ background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 60%, ${T.blue} 100%)`, boxShadow: T.shadowLg }}>
+      <div>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold" style={{ color: T.white }}>Partner Applications</h1>
-            <p className="mt-1 text-sm" style={{ color: T.cyanSoft }}>
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Handshake className="h-6 w-6 text-sky-600" />Partner Applications</h1>
+            <p className="mt-1 text-sm text-gray-500">
               {selectedProduct ? `Manage ${selectedProduct.name} partnership requests` : "Manage and review partnership requests"}
             </p>
           </div>
           <button
             onClick={fetchApplications} disabled={refreshing}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 disabled:opacity-50"
-            style={{ background: "rgba(255,255,255,0.15)", color: T.white, border: "1px solid rgba(255,255,255,0.25)", backdropFilter: "blur(10px)", cursor: "pointer" }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.25)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.15)"; }}
+            style={{ background: T.white, color: T.textDark, border: `1px solid ${T.border}`, cursor: "pointer" }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = T.skyBg; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = T.white; }}
           >
             <RefreshCw style={{ width: 16, height: 16 }} className={refreshing ? "animate-spin" : ""} />
             {refreshing ? "Refreshing..." : "Refresh"}
@@ -320,7 +290,6 @@ export default function PartnerProgram() {
 
       {/* ── Filters card ── */}
       <Card3D>
-        <div style={{ height: 4, borderRadius: "12px 12px 0 0", background: `linear-gradient(90deg, ${T.blue}, ${T.cyan})` }} />
         <div className="p-5">
           <div className="flex flex-col lg:flex-row lg:items-end gap-4">
             <div className="flex items-center gap-2 shrink-0">
@@ -566,7 +535,7 @@ export default function PartnerProgram() {
           <DialogHeader className="pb-4" style={{ borderBottom: `1px solid ${T.border}` }}>
             <div className="flex items-start gap-4">
               <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
-                style={{ background: `linear-gradient(135deg,${T.blue},${T.cyan})`, boxShadow: "0 4px 14px rgba(14,165,233,0.3)" }}>
+                style={{ background: T.blue, boxShadow: "0 4px 14px rgba(14,165,233,0.3)" }}>
                 <Building style={{ color: T.white, width: 22, height: 22 }} />
               </div>
               <div className="flex-1">

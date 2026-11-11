@@ -17,6 +17,24 @@ const envOrigins = () => {
   return raw.filter(usable);
 };
 
+/**
+ * The exact text a browser sends in its Origin header: scheme + host (+ port), lowercase, no
+ * slash or path. People paste "https://Site.com/", "site.com" or a page address; all of those
+ * become "https://site.com", which is what the CORS check compares against. Null when unusable.
+ */
+export const normalizeOrigin = (value) => {
+  let text = String(value || "").trim();
+  if (!text) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `https://${text}`;
+  try {
+    const url = new URL(text);
+    if (!["http:", "https:"].includes(url.protocol) || !url.hostname) return null;
+    return url.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
 export const getCorsOrigins = () => Array.from(originCache);
 
 export const isOriginAllowed = (origin, reqUrl) => {
@@ -30,7 +48,8 @@ export const isOriginAllowed = (origin, reqUrl) => {
 
 export const loadCorsOrigins = async () => {
   const docs = await CorsOrigin.find({ enabled: true }).lean();
-  originCache = new Set(docs.map((d) => d.origin).filter(usable));
+  // Entries saved before origins were normalized ("https://site.com/") still work
+  originCache = new Set(docs.map((d) => normalizeOrigin(d.origin)).filter(usable));
 
   if (docs.length === 0) {
     const seen = new Set();
@@ -45,7 +64,7 @@ export const loadCorsOrigins = async () => {
       );
     }
     const seeded = await CorsOrigin.find({ enabled: true }).lean();
-    originCache = new Set(seeded.map((d) => d.origin).filter(usable));
+    originCache = new Set(seeded.map((d) => normalizeOrigin(d.origin)).filter(usable));
   }
 
   envOrigins().forEach((o) => originCache.add(o));
@@ -53,10 +72,10 @@ export const loadCorsOrigins = async () => {
   return Array.from(originCache);
 };
 
-export const addCorsOrigin = async ({ origin, label }) => {
+export const addCorsOrigin = async ({ origin, label, createdBy = null }) => {
   const doc = await CorsOrigin.findOneAndUpdate(
     { origin },
-    { $set: { origin, label, enabled: true } },
+    { $set: { origin, label, enabled: true }, $setOnInsert: { source: "manual", createdBy } },
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
   await loadCorsOrigins();

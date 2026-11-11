@@ -1,10 +1,7 @@
 import ApiError from "../utils/ApiError.js";
 import userModel from "../models/user.model.js";
 import bcrypt from "bcryptjs";
-import {
-  resolveProjectKey,
-  normalizeEmail,
-} from "../utils/projectScope.js";
+import { CUSTOMER_PROJECT, findCustomerByEmail, normalizeEmail } from "../utils/projectScope.js";
 import { getTenantId } from "../utils/requestContext.js";
 import { getDefaultTenantId } from "../utils/tenantPlugin.js";
 
@@ -14,9 +11,8 @@ const callerTenant = () => getTenantId() || getDefaultTenantId();
 
 export const syncCustomerService = async ({ name, email, source, password }) => {
   const tenantId = callerTenant();
-  const projectKey = resolveProjectKey({ role: "customer", source });
-
-  let user = await userModel.findOne({ tenantId, projectKey, email: normalizeEmail(email) });
+  // One customer account per email, whichever product it signs up from
+  let user = await findCustomerByEmail(userModel, { tenantId, email });
 
   if (!user) {
     user = await userModel.create({
@@ -25,7 +21,7 @@ export const syncCustomerService = async ({ name, email, source, password }) => 
       password,
       source: source || "unknown",
       tenantId,
-      projectKey,
+      projectKey: CUSTOMER_PROJECT,
       role: "customer",
     });
   }
@@ -33,19 +29,15 @@ export const syncCustomerService = async ({ name, email, source, password }) => 
   return { user };
 };
 
-export const checkCustomerExistsService = async (email, source = null) => {
-  const query = { tenantId: callerTenant(), email: normalizeEmail(email) };
-  if (source) query.projectKey = resolveProjectKey({ role: "customer", source });
-  const user = await userModel.findOne(query);
+// `source` is accepted for older product apps; a customer has one account for every product
+export const checkCustomerExistsService = async (email) => {
+  const user = await findCustomerByEmail(userModel, { tenantId: callerTenant(), email });
   return !!user;
 };
 
-export const loginCustomerService = async (email, password, source = null) => {
+export const loginCustomerService = async (email, password) => {
   try {
-    const query = { tenantId: callerTenant(), email: normalizeEmail(email) };
-    if (source) query.projectKey = resolveProjectKey({ role: "customer", source });
-
-    const customer = await userModel.findOne(query);
+    const customer = await findCustomerByEmail(userModel, { tenantId: callerTenant(), email });
 
     // One answer for unknown email and wrong password, so emails can't be enumerated
     const isPasswordValid =
@@ -76,11 +68,8 @@ export const loginCustomerService = async (email, password, source = null) => {
   }
 };
 
-export const syncCustomerPasswordService = async (email, passwordHash, source = null) => {
-  const query = { tenantId: callerTenant(), email: normalizeEmail(email) };
-  if (source) query.projectKey = resolveProjectKey({ role: "customer", source });
-
-  const user = await userModel.findOne(query);
+export const syncCustomerPasswordService = async (email, passwordHash) => {
+  const user = await findCustomerByEmail(userModel, { tenantId: callerTenant(), email });
 
   if (!user) {
     throw new Error("User not found in LMS");

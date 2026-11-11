@@ -312,12 +312,31 @@ only as a hash, works once and expires after `INVITE_TTL_HOURS`.
   Management or Partner Program, *Send a new invitation* issues a fresh link (the old one stops working).
 - **Forgot password** on an account that never chose a password sends a new invitation instead of a reset.
 - **Accounts from before this change** that still have an emailed temporary password keep working;
-  *Send a new invitation* retires that temporary password.
+  *Send a new invitation* retires that temporary password. Customers that the old *Create customer*
+  form made with a random password (never emailed) show "Hasn't chosen a password yet" in User
+  Management, with *Email them an invitation*.
+- **One account per customer.** A customer has one login per organization for every product they
+  hold. Buying or being given a second product with the same email adds the license to that account
+  (an anonymous buyer is asked to log in first; adding the email again from the dashboard picks the
+  existing customer). Older versions made a separate account per product; on start the API folds
+  those into one (the account whose password was set most recently is kept; licenses, payments,
+  commission lines and usage move to it; the others are closed as "merged" and their sessions end).
+  Each fold is logged as "Merged duplicate customer accounts".
 - Partners only see their own people: channel partners see the customers under their licenses and
   the ones they added; distributors also see their channel partners and those partners' customers.
   A partner can't give a license to another partner's customer.
 - Passwords chosen in the dashboard need 10+ characters, letters and numbers, not the person's name
   or email, and not a common password. Sign-ups from product apps keep their own 8-character minimum.
+
+### Allowed websites (CORS)
+
+Websites that call the API from a browser (a product site showing a customer's license details, a
+pricing page) must be on the allowed list. Manage it in **System Settings**: paste the site's
+address and it is saved as the origin a browser sends (`https://Shop.example.com/pricing` →
+`https://shop.example.com`); changes apply immediately, without a restart or code change.
+`https://` vs `http://` and `www.` vs no `www.` are different websites: add each one used.
+Because the list is shared by every organization, only the platform admin and the owner (or staff
+with Settings) of the default organization can change it; other organizations' owners can read it.
 
 ### Partner wallets (prepaid credit)
 

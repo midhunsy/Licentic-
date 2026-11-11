@@ -10,6 +10,14 @@ import { deactivateCustomer, restoreCustomerLicenses, afterCustomerRestored, del
 import licenseModel from "../../models/license.model.js";
 import { partnerNetwork } from "../../services/partnerScope.service.js";
 import { sendAccountDeactivationEmail, sendAccountReactivationEmail, sendCompanyUserDeactivationNotificationEmail, sendCompanyUserReactivationNotificationEmail } from "../../services/email/email.service.js";
+import { inviteStatus, neverChosePassword } from "../../services/invite.service.js";
+
+// Whether someone still has to choose a password (and so can be sent an invitation link)
+const withPasswordState = ({ passwordChangedAt, isDefaultPassword, ...u }) => ({
+  ...u,
+  awaitingPassword:
+    ["pending", "expired"].includes(inviteStatus(u)) || isDefaultPassword === true || neverChosePassword({ ...u, passwordChangedAt }),
+});
 
 export const getBelowRoleUsers = catchAsync(async (req, res, next) => {
   const userId = req.user.userid;
@@ -161,13 +169,13 @@ export const getActiveUsersForManagement = catchAsync(async (req, res, next) => 
       role: { $in: ["distributor", "channel_partner", "customer"] },
       $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
     })
-      .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted invite")
+      .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted invite passwordChangedAt addedBy isDefaultPassword")
       .sort({ createdAt: -1 })
       .lean();
 
     return sendResponse(res, 200, "Active users fetched", {
       total: activeUsers.length,
-      users: activeUsers,
+      users: activeUsers.map(withPasswordState),
       filteredBy: { productId }, // ✅ Include filter info
     });
   }
@@ -177,13 +185,13 @@ export const getActiveUsersForManagement = catchAsync(async (req, res, next) => 
     role: { $in: ["distributor", "channel_partner", "customer"] },
     $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }],
   })
-    .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted invite")
+    .select("name email role orgName stateCode parentDistributor createdAt isActive isDeleted invite passwordChangedAt addedBy isDefaultPassword")
     .sort({ createdAt: -1 })
     .lean();
 
   sendResponse(res, 200, "Active users fetched", {
     total: activeUsers.length,
-    users: activeUsers,
+    users: activeUsers.map(withPasswordState),
   });
 });
 // ----------------------------------------------------------------------
@@ -358,6 +366,7 @@ export const getDeactivatedUsers = catchAsync(async (req, res, next) => {
     const users = await User.find({
       _id: { $in: userIdsWithProduct }, // ✅ Only users with this product
       isDeleted: true,
+      mergedInto: { $exists: false }, // folded into another account, not deactivated
       role: { $in: ["distributor", "channel_partner", "customer"] }, // ✅ Add role filter for safety
     })
       .populate("deletedBy", "name") // ✅ ADD THIS to get who deactivated them
@@ -375,6 +384,7 @@ export const getDeactivatedUsers = catchAsync(async (req, res, next) => {
   // ✅ ORIGINAL QUERY (no product filter)
   const users = await User.find({ 
     isDeleted: true,
+    mergedInto: { $exists: false }, // folded into another account, not deactivated
     role: { $in: ["distributor", "channel_partner", "customer"] }, // ✅ Add role filter for safety
   })
     .populate("deletedBy", "name") // ✅ ADD THIS

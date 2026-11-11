@@ -4,7 +4,6 @@ import User, { BCRYPT_ROUNDS } from "../models/user.model.js";
 import ApiError from "../utils/ApiError.js";
 import {
   assertProjectUserUnique,
-  resolveProjectKey,
   normalizeEmail,
 } from "../utils/projectScope.js";
 import { getTenantId } from "../utils/requestContext.js";
@@ -56,15 +55,14 @@ export const createUserService = async (userData) => {
  * organizations; the password picks the account, and if it still matches more
  * than one the caller must name the organization.
  */
-export const loginUserService = async ({ email, password, role, source, tenant }) => {
+export const loginUserService = async ({ email, password, role, tenant }) => {
   const query = { email: normalizeEmail(email) };
 
   if (role) {
     query.role = role;
   }
-  if (source) {
-    query.projectKey = resolveProjectKey({ role: role || "customer", source });
-  }
+  // `source` (the product a customer signs in from) no longer narrows the account: a customer has
+  // one account for every product
   if (tenant) {
     const org = await findOrganizationBySlug(tenant);
     // Unknown organization: match nothing, same response as a wrong password
@@ -82,7 +80,13 @@ export const loginUserService = async ({ email, password, role, source, tenant }
   }
   if (matches.length === 0) throw new ApiError(401, "Invalid email or password");
   if (matches.length > 1) {
-    throw new ApiError(409, "This email belongs to more than one organization. Enter your organization ID to continue.");
+    const organizations = new Set(matches.map((m) => String(m.tenantId)));
+    throw new ApiError(
+      409,
+      organizations.size > 1
+        ? "This email belongs to more than one organization. Enter your organization ID to continue."
+        : "This email has more than one account here with the same password. Please contact support."
+    );
   }
 
   const user = matches[0];

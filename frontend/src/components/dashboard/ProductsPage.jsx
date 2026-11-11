@@ -34,6 +34,8 @@ import {
 import API from "@/api/axiosInstance";
 import { toast } from "react-toastify";
 import ProductFeaturesDialog from "./ProductFeaturesDialog";
+import { T } from "./theme";
+import { Card3D } from "./kit";
 
 // Card actions appear on hover with a mouse, and stay visible on touch screens and keyboard focus
 const HOVER_ACTIONS = "transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-within:opacity-100";
@@ -41,58 +43,10 @@ const HOVER_ACTIONS = "transition-opacity [@media(hover:hover)]:opacity-0 [@medi
 // ============================================================
 // THEME PALETTE (screenshot reference: navy/blue/cyan/white)
 // ============================================================
-const T = {
-  navy:        "#1B3A5C",
-  navyLight:   "#234B73",
-  blue:        "#0EA5E9",
-  blueDark:    "#0284C7",
-  cyan:        "#22D3EE",
-  cyanSoft:    "#A5F3FC",
-  skyBg:       "#E8F4FA",
-  white:       "#FFFFFF",
-  offWhite:    "#F0F7FB",
-  textDark:    "#0F2A44",
-  textMid:     "#4B6A8A",
-  textLight:   "#8BAAC4",
-  border:      "#D0E3F0",
-  green:       "#10b981",
-  greenSoft:   "#D1FAE5",
-  red:         "#EF4444",
-  redSoft:     "#FEE2E2",
-  amber:       "#F59E0B",
-  amberSoft:   "#FEF3C7",
-  shadow:      "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:    "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowHover: "0 18px 50px -8px rgba(27,58,92,0.28), 0 2px 0 0 rgba(255,255,255,0.35) inset",
-};
 
 // ============================================================
 // Shared 3D-lift card wrapper
 // ============================================================
-const Card3D = ({ children, className = "", style = {}, onClick, delay = 0 }) => (
-  <div
-    onClick={onClick}
-    className={`relative rounded-2xl transition-all duration-500 ${onClick ? "cursor-pointer" : ""} ${className}`}
-    style={{
-      background: T.white,
-      border: `1px solid ${T.border}`,
-      boxShadow: T.shadow,
-      transform: "perspective(800px) rotateX(0deg)",
-      animationDelay: `${delay}ms`,
-      ...style,
-    }}
-    onMouseEnter={(e) => {
-      e.currentTarget.style.boxShadow = T.shadowHover;
-      e.currentTarget.style.transform = "perspective(800px) rotateX(1.5deg) translateY(-6px)";
-    }}
-    onMouseLeave={(e) => {
-      e.currentTarget.style.boxShadow = T.shadow;
-      e.currentTarget.style.transform = "perspective(800px) rotateX(0deg) translateY(0)";
-    }}
-  >
-    {children}
-  </div>
-);
 
 // ============================================================
 // Themed badge pill
@@ -297,31 +251,22 @@ export default function ProductPage() {
   return (
     <div className="space-y-6 p-8" style={{ background: T.offWhite, minHeight: "100vh" }}>
       {/* ---- HEADER ---- */}
-      <div
-        className="rounded-2xl p-6"
-        style={{
-          background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`,
-          boxShadow: T.shadowLg,
-        }}
-      >
+      <div>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold" style={{ color: T.white }}>
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Package className="h-6 w-6 text-sky-600" />
               Product Management
             </h1>
-            <p className="mt-1 text-sm" style={{ color: T.textLight }}>
+            <p className="mt-1 text-sm text-gray-500">
               Manage your products, categories, and inventory
             </p>
           </div>
           <div className="flex items-center gap-3">
             <button
               onClick={fetchProducts}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-300 hover:scale-105"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-300"
               style={{
-                background: "rgba(255,255,255,0.12)",
-                color: T.white,
-                border: "1px solid rgba(255,255,255,0.2)",
-                backdropFilter: "blur(8px)",
+                background: T.white, color: T.textDark, border: `1px solid ${T.border}`,
               }}
             >
               <RefreshCw className="w-4 h-4" />
@@ -329,7 +274,7 @@ export default function ProductPage() {
             </button>
             <button
               onClick={openCreate}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 hover:scale-105"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300"
               style={{
                 background: T.blue,
                 color: T.white,
@@ -404,7 +349,7 @@ export default function ProductPage() {
       <Card3D className="p-5 overflow-hidden">
         <div
           className="absolute top-0 left-0 w-full h-1 rounded-t-2xl"
-          style={{ background: `linear-gradient(90deg, ${T.blue}, ${T.cyan})` }}
+          style={{ background: T.blue }}
         />
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -531,7 +476,7 @@ export default function ProductPage() {
             ) : (
               <button
                 onClick={openCreate}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all hover:scale-105"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all"
                 style={{ background: T.blue, color: T.white, boxShadow: "0 4px 14px -4px rgba(14,165,233,0.5)" }}
               >
                 <Plus className="w-4 h-4" />
@@ -765,7 +710,7 @@ export default function ProductPage() {
           <div
             className="px-6 py-5"
             style={{
-              background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`,
+              background: T.navy,
             }}
           >
             <DialogHeader>
@@ -861,7 +806,7 @@ export default function ProductPage() {
               <Button
                 onClick={handleSave}
                 disabled={saving}
-                className="px-6 rounded-xl font-semibold transition-all hover:scale-105"
+                className="px-6 rounded-xl font-semibold transition-all"
                 style={{
                   background: T.blue,
                   color: T.white,

@@ -9,6 +9,7 @@ import { seedProductTiers } from "../services/productTierStore.js";
 import { syncProductIds } from "../services/productId.service.js";
 import { loadCorsOrigins } from "../services/corsStore.js";
 import { ensureDefaultTenant } from "../services/tenant.service.js";
+import { mergeDuplicateCustomers } from "../services/customerMerge.service.js";
 
 // Sets only projectKey (no full-document save), so one record with an odd value elsewhere
 // can't stop the API from starting
@@ -67,6 +68,12 @@ export const initializeStores = async () => {
   if (backfilled > 0) {
     logger.info(`Backfilled projectKey for ${backfilled} user(s)`);
   }
+  // One customer account per email: fold the per-product accounts older versions created
+  const merged = await mergeDuplicateCustomers();
+  if (merged.mergedAccounts > 0 || merged.rekeyed > 0) {
+    logger.info(`Customer accounts: ${merged.mergedAccounts} duplicate(s) merged, ${merged.rekeyed} moved to the shared key`);
+  }
+
   const syncCount = await syncProductIds();
   if (syncCount > 0) {
     logger.info(`Backfilled productId for ${syncCount} product(s)`);

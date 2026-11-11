@@ -5,13 +5,15 @@ import {
   createCorsOrigin,
   updateCorsOriginById,
   deleteCorsOriginById,
+  requireCorsManager,
 } from "../controllers/cors.controller.js";
 
 const router = express.Router();
 
-router.get("/", listCorsOrigins);
-router.post("/", protect, restrictTo("company"), createCorsOrigin);
-router.patch("/:id", protect, restrictTo("company"), updateCorsOriginById);
-router.delete("/:id", protect, restrictTo("company"), deleteCorsOriginById);
+// Reading the list needs a sign-in too: it maps which sites the API trusts
+router.get("/", protect, restrictTo("company", "admin"), listCorsOrigins);
+router.post("/", protect, requireCorsManager, createCorsOrigin);
+router.patch("/:id", protect, requireCorsManager, updateCorsOriginById);
+router.delete("/:id", protect, requireCorsManager, deleteCorsOriginById);
 
 export default router;

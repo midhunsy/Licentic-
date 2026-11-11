@@ -10,7 +10,7 @@ import logger from "../../config/logger.config.js";
 import { buildLicenseFeaturesForUI } from "../../utils/licenseFeatureFormatter.js";
 import { provisionGeoTrackAccount } from "../../services/geotrack.service.js";
 import { generateLicenseKey } from "../../utils/generateLicenseKey.js";
-import { projectKeyFromProduct, normalizeEmail } from "../../utils/projectScope.js";
+import { CUSTOMER_PROJECT, findCustomerByEmail, normalizeEmail } from "../../utils/projectScope.js";
 import { priceForCycle, withGst, round2, GST_RATE } from "../../services/pricing.service.js";
 import { recordAudit } from "../../services/audit.service.js";
 import { issueInvite, unusablePassword } from "../../services/invite.service.js";
@@ -179,12 +179,15 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
 
   const isFreePlan = parentLicense.licenseTypeId.price.amount === 0;
 
-  const projectKey = projectKeyFromProduct(parentLicense.productId?.name);
-  // The buyer's account lives in the organization that sells this plan
+  // The buyer's account lives in the organization that sells this plan: one account per email,
+  // whichever products they buy
   const tenantId = parentLicense.tenantId;
 
-  let user = await userModel.findOne({ tenantId, projectKey, email: normalizeEmail(email) });
+  let user = await findCustomerByEmail(userModel, { tenantId, email });
 
+  if (user?.isDeleted) {
+    throw new ApiError(403, "This account has been deactivated. Please contact support.");
+  }
   if (user) {
     // Acting on an existing account needs proof: the integration key or that customer's own token
     const isSelf = req.user && String(req.user.userid) === String(user._id);
@@ -200,7 +203,7 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
       email: normalizeEmail(email),
       role: "customer",
       tenantId,
-      projectKey,
+      projectKey: CUSTOMER_PROJECT,
       password: password || unusablePassword(),
     });
     // Bought without choosing a password: an invitation lets them into the customer portal

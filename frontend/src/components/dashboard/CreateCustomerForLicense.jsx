@@ -1,182 +1,138 @@
 import { useState } from "react";
-import { Loader2, X } from "lucide-react";
+import { Loader2, X, UserPlus, UserCheck } from "lucide-react";
 import { toast } from "react-toastify";
 import API from "../../api/axiosInstance";
-
-// Product sign-up endpoints that mirror new customers (configure per environment)
-const EXTERNAL_REGISTER_URLS = {
-  meethub: import.meta.env.VITE_MEETHUB_REGISTER_URL,
-  Intro_Indiamart: import.meta.env.VITE_INDIAMART_REGISTER_URL,
-};
-
-const generatePassword = () => {
-  const bytes = crypto.getRandomValues(new Uint8Array(18));
-  return btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, "x");
-};
+import InviteLinkNotice from "../InviteLinkNotice";
 
 /**
+ * Adds a customer while allocating. Nobody picks a password for them: the customer gets an
+ * invitation email and chooses their own. An email that is already a customer (say, for another
+ * product) is not created twice: their existing account is used, so one login shows every product.
+ *
  * Props:
- * - onSuccess(user)  -> callback when customer is created
- * - onCancel()       -> optional cancel handler
+ * - onSuccess(user)  the customer to allocate to (new or existing)
+ * - onCancel()       optional
  */
 const CreateCustomerForLicense = ({ onSuccess, onCancel }) => {
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    source: "",
-  });
-
+  const [form, setForm] = useState({ name: "", email: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [created, setCreated] = useState(null); // { user, invite }
 
-  const handleChange = (e) =>
-    setForm({ ...form, [e.target.name]: e.target.value });
+  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (form.name.trim().length < 3) return setError("Name needs at least 3 characters");
     setLoading(true);
     setError("");
-
     try {
-      // Unique random password per customer; they set their own via "Forgot password"
-      const password = generatePassword();
-
-      const payload = {
-        name: form.name,
-        email: form.email,
-        password,
-        role: "customer", // forced role
-        source: form.source, // product source
-      };
-
-      await API.post("/api/auth/register", payload);
-
-      toast.success("Customer created. They can set a password with “Forgot password”.");
-
-      // External product registration. Plain fetch on purpose: the shared API client
-      // would attach this dashboard's login token to a third-party request.
-      const externalUrl = EXTERNAL_REGISTER_URLS[form.source];
-      if (externalUrl) {
-        try {
-          await fetch(externalUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: form.name, email: form.email, password }),
-          });
-        } catch (err) {
-          console.error(`${form.source} sync failed (non-fatal):`, err);
-        }
-      }
-
-      onSuccess?.();
-      setForm({ name: "", email: "", source: "" });
+      const { data } = await API.post("/api/auth/register", {
+        name: form.name.trim(),
+        email: form.email.trim(),
+        role: "customer",
+      });
+      setCreated({ user: data.user, invite: data.invite });
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to create customer");
+      const existing = err.response?.status === 409 && err.response?.data?.existingUser;
+      if (existing) {
+        toast.info(err.response.data.message);
+        onSuccess?.(existing);
+        setForm({ name: "", email: "" });
+      } else {
+        setError(err.response?.data?.message || "Failed to create customer");
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="w-full bg-white border rounded-xl p-6 space-y-5">
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-gray-800">Create Customer</h3>
+  const useCreated = () => {
+    onSuccess?.(created.user);
+    setCreated(null);
+    setForm({ name: "", email: "" });
+  };
 
+  return (
+    <div className="w-full bg-white border border-sky-100 rounded-xl p-6 space-y-5">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-gradient-to-br from-sky-500 to-sky-700">
+            {created ? <UserCheck className="w-4 h-4 text-white" /> : <UserPlus className="w-4 h-4 text-white" />}
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-slate-900">{created ? "Customer added" : "Add a customer"}</h3>
+            <p className="text-xs text-slate-500">
+              {created ? "Now pick the plan to give them" : "Already a customer for another product? Enter the same email: their account is reused."}
+            </p>
+          </div>
+        </div>
         {onCancel && (
-          <button
-            onClick={onCancel}
-            className="text-gray-400 hover:text-gray-600"
-          >
+          <button type="button" onClick={onCancel} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close">
             <X size={18} />
           </button>
         )}
       </div>
 
-      {error && (
-        <div className="bg-red-50 text-red-600 px-4 py-3 rounded-lg">
-          {error}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* NAME */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Full Name
-          </label>
-          <input
-            type="text"
-            name="name"
-            value={form.name}
-            onChange={handleChange}
-            required
-            className="w-full border border-gray-200 rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-blue-500"
-            placeholder="John Doe"
-          />
-        </div>
-
-        {/* EMAIL */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Email Address
-          </label>
-          <input
-            type="email"
-            name="email"
-            value={form.email}
-            onChange={handleChange}
-            required
-            className="w-full border border-gray-200 rounded-lg px-4 py-2.5 focus:ring-2 focus:ring-blue-500"
-            placeholder="customer@example.com"
-          />
-        </div>
-
-        {/* SOURCE / PRODUCT */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Product Source
-          </label>
-          <select
-            name="source"
-            value={form.source}
-            onChange={handleChange}
-            required
-            className="w-full border border-gray-200 rounded-lg px-4 py-2.5 bg-white focus:ring-2 focus:ring-blue-500"
+      {created ? (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-900">
+            <b>{created.user?.name}</b> ({created.user?.email}) has been added.
+          </div>
+          <InviteLinkNotice invite={created.invite} email={created.user?.email} />
+          <button
+            type="button"
+            onClick={useCreated}
+            className="w-full bg-sky-600 text-white py-2.5 rounded-lg hover:bg-sky-700 transition font-semibold"
           >
-            <option value="" disabled>
-              Select product
-            </option>
-            <option value="meethub">MeetHub</option>
-            <option value="geotrack">GeoTrack</option>
-            <option value="tally">Tally</option>
-            <option value="workeye">WorkEye</option>
-            <option value="callifo">Callifo</option>
-            <option value="Intro_Indiamart">Intro Indiamart</option>
-            <option value="hrms">HRMS</option>
-            <option value="tally_bitix_middleware">Tally Bitix Middleware</option>
-          </select>
+            Allocate a license to {created.user?.name}
+          </button>
         </div>
+      ) : (
+        <>
+          {error && <div className="bg-red-50 text-red-700 border border-red-200 px-4 py-3 rounded-lg text-sm">{error}</div>}
 
-        {/* SUBMIT */}
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full bg-blue-600 text-white py-2.5 rounded-lg hover:bg-blue-700 transition flex items-center justify-center gap-2"
-        >
-          {loading ? (
-            <>
-              <Loader2 size={16} className="animate-spin" />
-              Creating...
-            </>
-          ) : (
-            "Create Customer"
-          )}
-        </button>
-      </form>
+          <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1" htmlFor="cc-name">Full name</label>
+              <input
+                id="cc-name"
+                type="text"
+                name="name"
+                value={form.name}
+                onChange={handleChange}
+                required
+                className="w-full border border-slate-200 rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                placeholder="John Doe"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1" htmlFor="cc-email">Email address</label>
+              <input
+                id="cc-email"
+                type="email"
+                name="email"
+                value={form.email}
+                onChange={handleChange}
+                required
+                className="w-full border border-slate-200 rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                placeholder="customer@example.com"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="sm:col-span-2 w-full bg-sky-600 text-white py-2.5 rounded-lg hover:bg-sky-700 transition flex items-center justify-center gap-2 font-semibold disabled:opacity-60"
+            >
+              {loading ? <><Loader2 size={16} className="animate-spin" /> Adding…</> : "Add customer"}
+            </button>
+          </form>
 
-      <p className="text-xs text-gray-500">
-        A random password is generated. The customer sets their own with <b>Forgot password</b> on the login page.
-      </p>
+          <p className="text-xs text-slate-500">
+            They get an invitation email with a link to choose their own password. You can also copy the link and send it yourself.
+          </p>
+        </>
+      )}
     </div>
   );
 };

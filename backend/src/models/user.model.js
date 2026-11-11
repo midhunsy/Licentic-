@@ -140,6 +140,14 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Set when this was a duplicate customer account folded into another (customerMerge.service.js)
+    mergedInto: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "user",
+      default: undefined,
+    },
+    mergedEmail: { type: String, default: undefined },
+
     deletedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "user",

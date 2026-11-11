@@ -589,6 +589,56 @@ const run = async () => {
       body: { name: "Real Buyer", email: buyerEmail, licenseId: rootId, billingCycle: "yearly" },
     });
     check("product backend (API key) can purchase for an existing customer", viaKey.status === 201 || viaKey.status === 200, `got ${viaKey.status}`);
+
+    // One account per customer: a second product bought with the same email lands on that account
+    const secondProduct = await call("POST", "/api/product/create", {
+      token: companyToken,
+      body: { name: "Callifo", description: "Second product for one-account tests", category: "Telephony" },
+    });
+    const secondPlan = await call("POST", "/api/licenseType/create", {
+      token: companyToken,
+      body: {
+        name: "Basic",
+        productId: secondProduct.json?.product?._id,
+        price: { amount: 199, currency: "INR", billingPeriod: "monthly" },
+        features: { "user-limit": 5 },
+        validityConfig: { monthly: 30, quarterly: 90, "half-yearly": 180, yearly: 365 },
+      },
+    });
+    const meetPool = await call("POST", "/api/license/create", {
+      token: companyToken,
+      body: { licenseTypeId: secondPlan.json?.licenseType?._id, totalUnits: 5, billingPeriod: "monthly" },
+    });
+    check("Customers: a pool for a second product", meetPool.status === 201, `got ${meetPool.status}: ${JSON.stringify(secondPlan.json?.licenseType ? meetPool.json : secondPlan.json).slice(0, 160)}`);
+    const meetBuy = await call("POST", "/api/lms/purchase-license", {
+      apiKey: API_KEY,
+      body: { name: "Real Buyer", email: buyerEmail.toUpperCase(), licenseId: meetPool.json?.license?._id, billingCycle: "monthly" },
+    });
+    check(
+      "Customers: buying a second product with the same email uses the same account",
+      (meetBuy.status === 201 || meetBuy.status === 200) && String(meetBuy.json?.data?.userId) === String(firstBuy.json?.data?.userId),
+      `got ${meetBuy.status}: ${JSON.stringify(meetBuy.json).slice(0, 160)}`
+    );
+    const meetAnon = await call("POST", "/api/lms/purchase-license", {
+      body: { name: "Someone", email: buyerEmail, licenseId: meetPool.json?.license?._id, billingCycle: "monthly" },
+    });
+    check("Customers: an anonymous second-product purchase for an existing customer asks them to log in (401)", meetAnon.status === 401, `got ${meetAnon.status}`);
+    const reAdd = await call("POST", "/api/user/register", { token: companyToken, body: { name: "Real Buyer", email: buyerEmail, role: "customer" } });
+    check(
+      "Customers: adding an existing customer from the dashboard returns their account instead of a second one (409)",
+      reAdd.status === 409 && String(reAdd.json?.existingUser?._id) === String(firstBuy.json?.data?.userId),
+      `got ${reAdd.status}: ${JSON.stringify(reAdd.json).slice(0, 160)}`
+    );
+
+    // Accounts made the old way (a random password nobody was told) can be sent an invitation
+    const oldStyle = await call("POST", "/api/user/register", {
+      token: companyToken,
+      body: { name: "Old Style", email: `oldstyle${stamp}@example.com`, password: "Rand0m-Never-Told-9", role: "customer" },
+    });
+    const oldInvite = await call("POST", `/api/user/${oldStyle.json?.user?._id}/invite`, { token: companyToken });
+    check("Invitations: a dashboard-made account with a never-told password can be invited", oldInvite.status === 200 && !!oldInvite.json?.invite?.url, `got ${oldInvite.status}: ${JSON.stringify(oldInvite.json).slice(0, 160)}`);
+    const selfInvite = await call("POST", `/api/user/${custId}/invite`, { token: companyToken });
+    check("Invitations: someone who signed up with their own password can't be sent a link (409)", selfInvite.status === 409, `got ${selfInvite.status}`);
     const stillActive = await call("GET", "/api/license/own-licenses", { token: custToken });
     check(
       "customer license still active after hijack attempt",
@@ -673,10 +723,16 @@ const run = async () => {
   const origin = `https://partner${stamp}.test`;
   const corsCreate = await mustCreate("create cors origin", "POST", "/api/cors-config", {
     token: companyToken,
-    body: { origin, label: "Smoke test partner" },
+    body: { origin: `https://Partner${stamp}.TEST/pricing?x=1`, label: "Smoke test partner" },
   });
+  check("CORS: a pasted page address is saved as the origin a browser sends", corsCreate.json?.origin?.origin === origin, corsCreate.json?.origin?.origin);
   const corsId = corsCreate.json?.origin?._id || corsCreate.json?._id;
-  await mustCreate("GET cors origins", "GET", "/api/cors-config");
+  const corsList = await mustCreate("GET cors origins", "GET", "/api/cors-config", { token: companyToken });
+  check("CORS: the new website is live at once", (corsList.json?.allowed || []).includes(origin) && corsList.json?.canManage === true);
+  const corsAnon = await call("GET", "/api/cors-config");
+  check("CORS: the list needs a sign-in (401)", corsAnon.status === 401, `got ${corsAnon.status}`);
+  const corsCust = await call("POST", "/api/cors-config", { token: custToken, body: { origin: "https://evil.example" } });
+  check("CORS: a customer can't add a website (403)", corsCust.status === 403, `got ${corsCust.status}`);
   if (corsId) {
     await mustCreate("PATCH cors origin", "PATCH", `/api/cors-config/${corsId}`, { token: companyToken, body: { label: "renamed" } });
   }
@@ -1107,6 +1163,8 @@ const run = async () => {
   const tokenB = ownerBAccept.json?.token;
   check("P2: the owner can't sign in until they accept; accepting chooses the password and signs in", ownerBNoPw.status === 401 && ownerBAccept.status === 200 && !!tokenB, `${ownerBNoPw.status}/${ownerBAccept.status}`);
 
+  const corsB = await call("POST", "/api/cors-config", { token: tokenB, body: { origin: "https://org-b-site.example" } });
+  check("P2: another organization's owner can't open the API to a website (403)", corsB.status === 403, `got ${corsB.status}`);
   const productB = await mustCreate("P2: org B creates a product", "POST", "/api/product/create", {
     token: tokenB,
     body: { name: "WorkEye", description: "Org B product", category: "Productivity" },

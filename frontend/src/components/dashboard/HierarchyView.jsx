@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
+import { Network,
   ChevronRight,
   ChevronDown,
   Building2,
@@ -57,68 +57,16 @@ import { useProductFilter } from "../../context/ProductFilterContext";
 import ActiveProductFilter from "../dashboard/ActiveProductFilter";
 import AlertBell from "@/components/other/AlertBell";
 import { effectiveRole } from "@/lib/access";
+import { T } from "./theme";
+import { Card3D } from "./kit";
 
 // ============================================================
 // THEME PALETTE (matching LicenseCards)
 // ============================================================
-const T = {
-  navy:        "#1B3A5C",
-  navyLight:   "#234B73",
-  blue:        "#0EA5E9",
-  blueDark:    "#0284C7",
-  cyan:        "#22D3EE",
-  cyanSoft:    "#A5F3FC",
-  skyBg:       "#E8F4FA",
-  white:       "#FFFFFF",
-  offWhite:    "#F0F7FB",
-  textDark:    "#0F2A44",
-  textMid:     "#4B6A8A",
-  textLight:   "#8BAAC4",
-  border:      "#D0E3F0",
-  green:       "#10b981",
-  greenSoft:   "#D1FAE5",
-  red:         "#EF4444",
-  redSoft:     "#FEE2E2",
-  amber:       "#F59E0B",
-  amberSoft:   "#FEF3C7",
-  purple:      "#8B5CF6",
-  purpleSoft:  "#EDE9FE",
-  indigo:      "#6366F1",
-  indigoSoft:  "#E0E7FF",
-  orange:      "#F97316",
-  orangeSoft:  "#FFEDD5",
-  shadow:      "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:    "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowHover: "0 18px 50px -8px rgba(27,58,92,0.28), 0 2px 0 0 rgba(255,255,255,0.35) inset",
-};
 
 // ============================================================
 // CARD 3D — subtle tilt only for small stat cards
 // ============================================================
-const Card3D = ({ children, className = "", style = {}, onClick, delay = 0 }) => (
-  <div
-    onClick={onClick}
-    className={`relative rounded-2xl transition-all duration-500 ${onClick ? "cursor-pointer" : ""} ${className}`}
-    style={{
-      background: T.white,
-      border: `1px solid ${T.border}`,
-      boxShadow: T.shadow,
-      transform: "perspective(1200px) rotateX(0deg)",
-      animationDelay: `${delay}ms`,
-      ...style,
-    }}
-    onMouseEnter={(e) => {
-      e.currentTarget.style.boxShadow = T.shadowHover;
-      e.currentTarget.style.transform = "perspective(1200px) rotateX(0.4deg) translateY(-3px)";
-    }}
-    onMouseLeave={(e) => {
-      e.currentTarget.style.boxShadow = T.shadow;
-      e.currentTarget.style.transform = "perspective(1200px) rotateX(0deg) translateY(0)";
-    }}
-  >
-    {children}
-  </div>
-);
 
 // ============================================================
 // FLAT CARD — no tilt, only shadow lift (for large containers)
@@ -163,7 +111,8 @@ const HierarchyView = ({ user }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [viewMode, setViewMode] = useState("table");
-  const [sortConfig, setSortConfig] = useState({ key: 'owner', direction: 'asc' });
+  // Newest first, so the latest allocations are on page one and older ones follow
+  const [sortConfig, setSortConfig] = useState({ key: 'createdDate', direction: 'desc' });
   const [partnerCustomerOnly, setPartnerCustomerOnly] = useState(false);
   
   const [statusFilter, setStatusFilter] = useState("all");
@@ -177,7 +126,7 @@ const HierarchyView = ({ user }) => {
   const [availableLicenseTypes, setAvailableLicenseTypes] = useState([]);
   const [availableOwnerRoles, setAvailableOwnerRoles] = useState([]);
   
-  const availableStatuses = ['active', 'inactive', 'upgraded', 'suspended', 'expired'];
+  const availableStatuses = ['active', 'queued', 'inactive', 'suspended', 'expired', 'renewed', 'upgraded', 'revoked'];
 
 // Only company users see Partner→Customer alert features
 const isCompany = effectiveRole(user)?.toLowerCase() === "company";
@@ -393,6 +342,9 @@ const handleAlertNavigate = () => {
       case "upgraded":  return { bg: T.skyBg,      color: T.blue,   border: T.border  };
       case "suspended": return { bg: T.redSoft,    color: T.red,    border: "#FECACA" };
       case "expired":   return { bg: T.orangeSoft, color: T.orange, border: "#FED7AA" };
+      case "queued":    return { bg: T.purpleSoft, color: T.purple, border: "#DDD6FE" };
+      case "renewed":   return { bg: T.indigoSoft, color: T.indigo, border: "#C7D2FE" };
+      case "revoked":   return { bg: "#F3F4F6",    color: "#6B7280", border: T.border };
       default:          return { bg: T.offWhite,   color: T.textMid,border: T.border  };
     }
   };
@@ -827,7 +779,7 @@ const handleAlertNavigate = () => {
             <div className="text-lg font-medium mb-4" style={{ color: T.red }}>{error}</div>
             <button
               onClick={() => window.location.reload()}
-              className="px-4 py-2 rounded-xl text-sm font-semibold transition-all hover:scale-105"
+              className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"
               style={{ background: T.blue, color: T.white }}
             >
               Try Again
@@ -846,14 +798,11 @@ const handleAlertNavigate = () => {
       <ActiveProductFilter />
 
       {/* ── Header ── */}
-      <div
-        className="rounded-2xl p-6"
-        style={{ background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`, boxShadow: T.shadowLg }}
-      >
+      <div>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold" style={{ color: T.white }}>License Hierarchy</h1>
-            <p className="mt-1 text-sm" style={{ color: T.textLight }}>
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Network className="h-6 w-6 text-sky-600" />License Hierarchy</h1>
+            <p className="mt-1 text-sm text-gray-500">
               Complete view of your license distribution structure
             </p>
           </div>
@@ -866,7 +815,7 @@ const handleAlertNavigate = () => {
               <AlertBell userRole="distributor" onNavigateToHierarchy={handleAlertNavigate} />
             )}
 
-            <div className="flex gap-2 p-1 rounded-xl" style={{ background: "rgba(255,255,255,0.12)", backdropFilter: "blur(8px)" }}>
+            <div className="flex gap-2 p-1 rounded-xl" style={{ background: T.skyBg, border: `1px solid ${T.border}` }}>
               {[
                 { mode: "hierarchy", icon: <GitBranch className="w-4 h-4" />, label: "Hierarchy" },
                 { mode: "table",     icon: <TableIcon className="w-4 h-4" />,  label: "Table"     },
@@ -876,9 +825,9 @@ const handleAlertNavigate = () => {
                   onClick={() => { setViewMode(mode); setPartnerCustomerOnly(false); }}
                   className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all"
                   style={{
-                    background: viewMode === mode && !partnerCustomerOnly ? "rgba(255,255,255,0.2)" : "transparent",
-                    color: T.white,
-                    border: viewMode === mode && !partnerCustomerOnly ? "1px solid rgba(255,255,255,0.3)" : "1px solid transparent",
+                    background: viewMode === mode && !partnerCustomerOnly ? T.white : "transparent",
+                    color: viewMode === mode && !partnerCustomerOnly ? T.navy : T.textMid,
+                    border: viewMode === mode && !partnerCustomerOnly ? `1px solid ${T.border}` : "1px solid transparent",
                   }}
                 >
                   {icon}

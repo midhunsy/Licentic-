@@ -15,56 +15,16 @@ import {
 import API from "@/api/axiosInstance";
 import { useProductFilter } from "../../../context/ProductFilterContext";
 import ActiveProductFilter from "../../dashboard/ActiveProductFilter";
+import { T } from "../theme";
+import { Card3D } from "../kit";
 
 // ============================================================
 // THEME PALETTE (screenshot reference: navy/blue/cyan/white)
 // ============================================================
-const T = {
-  navy:      "#1B3A5C",   // deep sidebar navy
-  navyLight: "#234B73",   // slightly lighter navy
-  blue:      "#0EA5E9",   // primary bright blue (hsl 199 89% 48%)
-  blueDark:  "#0284C7",   // darker blue for hover
-  cyan:      "#22D3EE",   // accent cyan
-  cyanSoft:  "#A5F3FC",   // soft cyan for bg tints
-  skyBg:     "#E8F4FA",   // light sky background
-  white:     "#FFFFFF",
-  offWhite:  "#F0F7FB",
-  textDark:  "#0F2A44",
-  textMid:   "#4B6A8A",
-  textLight: "#8BAAC4",
-  border:    "#D0E3F0",
-  shadow:    "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:  "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowHover: "0 18px 50px -8px rgba(27,58,92,0.28), 0 2px 0 0 rgba(255,255,255,0.35) inset",
-};
 
 const CHART_COLORS = [T.blue, "#10b981", T.cyan, "#f59e0b", T.navy];
 
 // Shared 3D-lift card wrapper
-const Card3D = ({ children, className = "", style = {}, onClick, delay = 0 }) => (
-  <div
-    onClick={onClick}
-    className={`relative rounded-2xl transition-all duration-500 ${onClick ? "cursor-pointer" : ""} ${className}`}
-    style={{
-      background: T.white,
-      border: `1px solid ${T.border}`,
-      boxShadow: T.shadow,
-      transform: "perspective(800px) rotateX(0deg)",
-      animationDelay: `${delay}ms`,
-      ...style,
-    }}
-    onMouseEnter={(e) => {
-      e.currentTarget.style.boxShadow = T.shadowHover;
-      e.currentTarget.style.transform = "perspective(800px) rotateX(1.5deg) translateY(-6px)";
-    }}
-    onMouseLeave={(e) => {
-      e.currentTarget.style.boxShadow = T.shadow;
-      e.currentTarget.style.transform = "perspective(800px) rotateX(0deg) translateY(0)";
-    }}
-  >
-    {children}
-  </div>
-);
 
 // ============================================================
 // DATE RANGE PICKER (themed)
@@ -414,7 +374,7 @@ const AllocationDrillDown = ({ allocationBreakdown, distributorDetails, channelP
                   <span className="font-bold" style={{ color: T.blue }}>{dist.utilizationPercent}%</span>
                 </div>
                 <div className="h-2.5 w-full overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
-                  <div className="h-full rounded-full transition-all duration-500" style={{ width: `${dist.utilizationPercent}%`, background: `linear-gradient(90deg, ${T.blue}, ${T.cyan})` }} />
+                  <div className="h-full rounded-full transition-all duration-500" style={{ width: `${dist.utilizationPercent}%`, background: T.blue }} />
                 </div>
               </div>
               <div className="flex items-center justify-between text-xs font-semibold" style={{ color: T.textMid }}>
@@ -492,7 +452,7 @@ const AllocationDrillDown = ({ allocationBreakdown, distributorDetails, channelP
     return (
       <div className="animate-fade-in-up space-y-6">
         {/* Header */}
-        <div className="rounded-2xl p-6" style={{ background: `linear-gradient(135deg, ${T.navy}, ${T.navyLight})`, boxShadow: T.shadowLg }}>
+        <div className="rounded-2xl p-6" style={{ background: T.navy, boxShadow: T.shadowLg }}>
           <div className="mb-4 flex items-center gap-4">
             <div className="rounded-xl p-3" style={{ background: T.blue, boxShadow: `0 4px 14px rgba(14,165,233,0.4)` }}>
               <Building2 className="h-7 w-7 text-white" />
@@ -584,7 +544,7 @@ const AllocationDrillDown = ({ allocationBreakdown, distributorDetails, channelP
     if (!selectedChannelPartner) return null;
     return (
       <div className="animate-fade-in-up space-y-6">
-        <div className="rounded-2xl p-6" style={{ background: `linear-gradient(135deg, ${T.navy}, ${T.navyLight})`, boxShadow: T.shadowLg }}>
+        <div className="rounded-2xl p-6" style={{ background: T.navy, boxShadow: T.shadowLg }}>
           <div className="mb-4 flex items-center gap-4">
             <div className="rounded-xl p-3" style={{ background: "#10b981", boxShadow: "0 4px 14px rgba(16,185,129,0.4)" }}>
               <Users className="h-7 w-7 text-white" />
@@ -627,7 +587,6 @@ const AllocationDrillDown = ({ allocationBreakdown, distributorDetails, channelP
   return (
     <Card3D>
       {/* Top navy accent */}
-      <div className="absolute left-0 right-0 top-0 h-1.5 rounded-t-2xl" style={{ background: `linear-gradient(90deg, ${T.navy}, ${T.blue}, ${T.cyan})` }} />
       <div className="p-6">
         <div className="flex items-center justify-between">
           <div>
@@ -1049,7 +1008,7 @@ const DistributorCard = ({ distributor, onClick, isChannelPartner }) => {
             style={{
               width: `${distributor.utilizationPercent}%`,
               background: distributor.utilizationPercent > 90 ? '#ef4444' :
-                distributor.utilizationPercent > 70 ? '#f59e0b' : `linear-gradient(90deg, ${T.blue}, ${T.cyan})`,
+                distributor.utilizationPercent > 70 ? '#f59e0b' : T.blue,
             }}
           />
         </div>
@@ -1174,28 +1133,20 @@ export default function CompanyOverview() {
     monthlyTrend.some(item => item.newAllocations > 0 || item.users > 0 || item.distributors > 0 || item.channelPartners > 0 || item.customers > 0);
 
   return (
-    <div className="min-h-screen p-6 lg:p-8" style={{ background: T.offWhite }}>
+    <div className="p-4 sm:p-6">
       {/* ====== HEADER ====== */}
-      <div className="mb-8 rounded-2xl relative" style={{ background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 60%, ${T.blue} 100%)`, boxShadow: T.shadowLg, zIndex: 1 }}>
-        <div className="flex flex-col gap-4 p-6 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="rounded-2xl p-4" style={{ background: "rgba(255,255,255,0.15)", backdropFilter: "blur(8px)", boxShadow: "0 4px 14px rgba(0,0,0,0.2)" }}>
-              <Activity className="h-8 w-8 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-extrabold text-white">Company Dashboard</h1>
-              <div className="mt-1 flex items-center gap-2">
-                <Building2 className="h-4 w-4" style={{ color: T.cyanSoft }} />
-                <span className="text-sm" style={{ color: T.cyanSoft }}>{getCurrentDate()}</span>
-              </div>
-            </div>
+      <div className="mb-6 relative" style={{ zIndex: 1 }}>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Activity className="h-6 w-6 text-sky-600" /> Analytics</h1>
+            <p className="mt-1 text-sm text-gray-500 flex items-center gap-1.5"><Building2 className="h-4 w-4" /> {getCurrentDate()}</p>
           </div>
 
           <div className="flex items-center gap-3">
             <button
               onClick={() => setShowDatePicker(true)}
               className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
-              style={{ background: "rgba(255,255,255,0.15)", backdropFilter: "blur(6px)", color: T.white, border: "1px solid rgba(255,255,255,0.25)" }}
+              style={{ background: T.white, color: T.textDark, border: `1px solid ${T.border}` }}
             >
               <Calendar className="h-4 w-4" />
               {getDateRangeLabel()}
@@ -1205,7 +1156,7 @@ export default function CompanyOverview() {
               <button
                 onClick={() => setShowExportMenu(!showExportMenu)}
                 className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white transition-all"
-                style={{ background: T.blue, boxShadow: `0 4px 14px rgba(14,165,233,0.4)` }}
+                style={{ background: T.blue }}
               >
                 <Download className="h-4 w-4" />
                 Export Report

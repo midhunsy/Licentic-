@@ -6,7 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
+import { History,
   Search,
   Calendar,
   ArrowUpRight,
@@ -32,36 +32,10 @@ import { usePagination } from "@/lib/usePagination";
 import Pagination from "../other/Pagination";
 import { useProductFilter } from "../../context/ProductFilterContext";
 import ActiveProductFilter from "../dashboard/ActiveProductFilter";
+import { T } from "./theme";
+import { Card3D } from "./kit";
 
-const T = {
-  navy:        "#1B3A5C",
-  navyLight:   "#234B73",
-  blue:        "#0EA5E9",
-  blueDark:    "#0284C7",
-  cyan:        "#22D3EE",
-  cyanSoft:    "#A5F3FC",
-  skyBg:       "#E8F4FA",
-  white:       "#FFFFFF",
-  offWhite:    "#F0F7FB",
-  textDark:    "#0F2A44",
-  textMid:     "#4B6A8A",
-  textLight:   "#8BAAC4",
-  border:      "#D0E3F0",
-  shadow:      "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:    "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowHover: "0 18px 50px -8px rgba(27,58,92,0.28), 0 2px 0 0 rgba(255,255,255,0.35) inset",
-};
 
-const Card3D = ({ children, className = "", style = {} }) => (
-  <div
-    className={`relative rounded-2xl transition-all duration-500 ${className}`}
-    style={{ background: T.white, border: `1px solid ${T.border}`, boxShadow: T.shadow, ...style }}
-    onMouseEnter={(e) => { e.currentTarget.style.boxShadow = T.shadowHover; e.currentTarget.style.transform = "perspective(1200px) rotateX(0.4deg) translateY(-3px)"; }}
-    onMouseLeave={(e) => { e.currentTarget.style.boxShadow = T.shadow; e.currentTarget.style.transform = "perspective(1200px) rotateX(0deg) translateY(0)"; }}
-  >
-    {children}
-  </div>
-);
 
 const Pill = ({ children, bg, color, borderColor }) => (
   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold" style={{ background: bg, color, border: `1px solid ${borderColor}` }}>
@@ -270,7 +244,7 @@ export default function TransactionHistory2() {
             <h3 className="text-lg font-bold mb-2" style={{ color: T.textDark }}>Error Loading Transactions</h3>
             <p className="text-sm mb-4" style={{ color: T.textMid }}>{error}</p>
             <button onClick={fetchTransactions} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold"
-              style={{ background: `linear-gradient(135deg, ${T.blue}, ${T.blueDark})`, color: T.white }}>
+              style={{ background: T.blue, color: T.white }}>
               <RefreshCw style={{ width: 16, height: 16 }} /> Try Again
             </button>
           </div>
@@ -284,18 +258,18 @@ export default function TransactionHistory2() {
       <ActiveProductFilter />
 
       {/* Header */}
-      <div className="rounded-2xl p-6" style={{ background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 60%, ${T.blue} 100%)`, boxShadow: T.shadowLg }}>
+      <div>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold" style={{ color: T.white }}>Transaction History</h1>
-            <p className="mt-1 text-sm" style={{ color: T.cyanSoft }}>
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><History className="h-6 w-6 text-sky-600" />Transaction History</h1>
+            <p className="mt-1 text-sm text-gray-500">
               {selectedProduct ? `Complete audit trail for ${selectedProduct.name} license transactions` : "Complete audit trail of license transactions"}
             </p>
           </div>
           <button onClick={fetchTransactions} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300"
-            style={{ background: "rgba(255,255,255,0.15)", color: T.white, border: "1px solid rgba(255,255,255,0.25)" }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.25)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.15)"; }}>
+            style={{ background: T.white, color: T.textDark, border: `1px solid ${T.border}` }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = T.skyBg; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = T.white; }}>
             <RefreshCw style={{ width: 16, height: 16 }} /> Refresh Data
           </button>
         </div>
@@ -326,7 +300,6 @@ export default function TransactionHistory2() {
 
       {/* Filters */}
       <Card3D>
-        <div style={{ height: 4, borderRadius: "12px 12px 0 0", background: `linear-gradient(90deg, ${T.blue}, ${T.cyan})` }} />
         <div className="p-5">
           <div className="flex items-center justify-between mb-5">
             <div>
@@ -452,7 +425,6 @@ export default function TransactionHistory2() {
 
       {/* Tabs + Content */}
       <Card3D style={{ overflow: "hidden" }}>
-        <div style={{ height: 4, borderRadius: "12px 12px 0 0", background: `linear-gradient(90deg, ${T.navy}, ${T.blue})` }} />
 
         {/* Tab bar */}
         <div className="flex items-center gap-2 p-4" style={{ borderBottom: `1px solid ${T.border}` }}>
@@ -466,7 +438,7 @@ export default function TransactionHistory2() {
               <button key={tab.value} onClick={() => setActiveTab(tab.value)}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300"
                 style={{
-                  background: isActive ? `linear-gradient(135deg, ${T.blue}, ${T.blueDark})` : T.skyBg,
+                  background: isActive ? T.blue : T.skyBg,
                   color: isActive ? T.white : T.textMid,
                   border: `1px solid ${isActive ? T.blue : T.border}`,
                   boxShadow: isActive ? "0 4px 14px rgba(14,165,233,0.35)" : "none",
@@ -479,7 +451,7 @@ export default function TransactionHistory2() {
           <div className="ml-auto">
             <button onClick={exportToCSV}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold"
-              style={{ background: `linear-gradient(135deg, ${T.navy}, ${T.navyLight})`, color: T.white, boxShadow: "0 4px 14px rgba(27,58,92,0.3)" }}
+              style={{ background: T.navy, color: T.white, boxShadow: "0 4px 14px rgba(27,58,92,0.3)" }}
               onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-1px)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; }}>
               <Download style={{ width: 16, height: 16 }} /> Export CSV

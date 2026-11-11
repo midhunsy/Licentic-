@@ -113,10 +113,9 @@ export const getLicenseHierarchy2 = catchAsync(async (req, res, next) => {
 export const getLicenseHierarchy3 = catchAsync(async (req, res, next) => {
   const { productId } = req.query;
   
-  // ✅ Build filter object
-  const filter = { 
-    status: { $ne: "revoked" }
-  };
+  // Every license, revoked ones included: the hierarchy is the full history of what was handed
+  // out (the status filter on the page hides what isn't wanted)
+  const filter = {};
   
   // ✅ Add product filter if provided
   if (productId) {
@@ -138,8 +137,9 @@ export const getLicenseHierarchy3 = catchAsync(async (req, res, next) => {
   const loggedUser = await User.findById(loggedInUserId).lean();
 
   let filteredLicenses = licenses;
+  const seesEverything = ["company", "admin"].includes(loggedUser.role);
 
-  if (loggedUser.role !== "company") {
+  if (!seesEverything) {
     const allowedIds = new Set();
 
     // Start from licenses allocated to the logged-in user
@@ -235,10 +235,11 @@ export const getLicenseHierarchy3 = catchAsync(async (req, res, next) => {
 
   // Determine roots
   let roots;
-  if (loggedUser.role === "company") {
-    // Company sees all top-level licenses (parentLicenseId === null)
+  if (seesEverything) {
+    // Top-level licenses, plus any whose pool is no longer listed (deleted, or outside the product
+    // filter): those used to vanish from the view together with everything under them
     roots = filteredLicenses
-      .filter((l) => !l.parentLicenseId)
+      .filter((l) => !l.parentLicenseId || !map[l.parentLicenseId])
       .map((l) => map[l._id]);
   } else {
     // Distributor/Channel Partner sees their allocated licenses as roots

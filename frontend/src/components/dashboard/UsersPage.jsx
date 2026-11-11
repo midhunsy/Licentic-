@@ -6,43 +6,14 @@ import {
 import API from '@/api/axiosInstance';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from 'react-toastify';
+import { T } from "./theme";
+import { Card3D } from "./kit";
 
 // ============================================================
 // THEME PALETTE — mirrors PendingRequests exactly
 // ============================================================
-const T = {
-  navy:        "#1B3A5C",
-  navyLight:   "#234B73",
-  blue:        "#0EA5E9",
-  blueDark:    "#0284C7",
-  cyan:        "#22D3EE",
-  cyanSoft:    "#A5F3FC",
-  skyBg:       "#E8F4FA",
-  white:       "#FFFFFF",
-  offWhite:    "#F0F7FB",
-  textDark:    "#0F2A44",
-  textMid:     "#4B6A8A",
-  textLight:   "#8BAAC4",
-  border:      "#D0E3F0",
-  shadow:      "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:    "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowHover: "0 18px 50px -8px rgba(27,58,92,0.28), 0 2px 0 0 rgba(255,255,255,0.35) inset",
-};
 
 // 3D-lift card wrapper
-const Card3D = ({ children, className = "", style = {} }) => (
-  <div
-    className={`relative rounded-2xl transition-all duration-500 ${className}`}
-    style={{
-      background: T.white, border: `1px solid ${T.border}`,
-      boxShadow: T.shadow, transform: "perspective(800px) rotateX(0deg)", ...style,
-    }}
-    onMouseEnter={(e) => { e.currentTarget.style.boxShadow = T.shadowHover; e.currentTarget.style.transform = "perspective(800px) rotateX(1.5deg) translateY(-4px)"; }}
-    onMouseLeave={(e) => { e.currentTarget.style.boxShadow = T.shadow; e.currentTarget.style.transform = "perspective(800px) rotateX(0deg) translateY(0)"; }}
-  >
-    {children}
-  </div>
-);
 
 // Themed pill badge
 const Pill = ({ children, bg, color, borderColor, icon: Icon }) => (
@@ -94,7 +65,7 @@ function PermissionItem({ icon: Icon, text, isAdmin }) {
         style={{
           background: isAdmin
             ? "linear-gradient(135deg, #7C3AED, #9333EA)"
-            : `linear-gradient(135deg, ${T.blue}, ${T.blueDark})`,
+            : T.blue,
           boxShadow: "0 3px 8px rgba(0,0,0,0.15)",
         }}
       >
@@ -166,26 +137,23 @@ export default function Settings() {
     <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
 
       {/* ── Header banner ── */}
-      <div
-        className="rounded-2xl p-6"
-        style={{ background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 60%, ${T.blue} 100%)`, boxShadow: T.shadowLg }}
-      >
+      <div>
         <div className="flex items-center gap-4">
           <div
             className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
-            style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.25)" }}
+            style={{ background: T.skyBg, border: `1px solid ${T.border}` }}
           >
-            <UserIcon style={{ color: T.white, width: 24, height: 24 }} />
+            <UserIcon style={{ color: T.navy, width: 24, height: 24 }} />
           </div>
           <div>
-            <h1 className="text-2xl font-bold" style={{ color: T.white }}>Account Settings</h1>
-            <p className="mt-1 text-sm" style={{ color: T.cyanSoft }}>Manage your profile and access permissions</p>
+            <h1 className="text-2xl font-bold text-gray-900">Account Settings</h1>
+            <p className="mt-1 text-sm text-gray-500">Manage your profile and access permissions</p>
           </div>
           <div className="ml-auto">
             <Pill
-              bg="rgba(255,255,255,0.15)"
-              color={T.white}
-              borderColor="rgba(255,255,255,0.25)"
+              bg={T.skyBg}
+              color={T.navy}
+              borderColor={T.border}
               icon={isAdmin ? Crown : Shield}
             >
               {user.role || 'User'}
@@ -196,7 +164,6 @@ export default function Settings() {
 
       {/* ── Custom tab bar ── */}
       <Card3D>
-        <div style={{ height: 4, borderRadius: "12px 12px 0 0", background: `linear-gradient(90deg, ${T.blue}, ${T.cyan})` }} />
         <div className="flex items-center gap-2 p-3">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -207,7 +174,7 @@ export default function Settings() {
                 onClick={() => setActiveTab(tab.value)}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300"
                 style={{
-                  background: isActive ? `linear-gradient(135deg, ${T.blue}, ${T.blueDark})` : T.skyBg,
+                  background: isActive ? T.blue : T.skyBg,
                   color:      isActive ? T.white : T.textMid,
                   border:     `1px solid ${isActive ? T.blue : T.border}`,
                   boxShadow:  isActive ? "0 4px 14px rgba(14,165,233,0.35)" : "none",
@@ -229,14 +196,13 @@ export default function Settings() {
 
           {/* Profile Information Card */}
           <Card3D>
-            <div style={{ height: 4, borderRadius: "12px 12px 0 0", background: `linear-gradient(90deg, ${T.navy}, ${T.blue})` }} />
 
             {/* Card header */}
             <div className="p-5 flex items-center justify-between" style={{ borderBottom: `1px solid ${T.border}` }}>
               <div className="flex items-center gap-3">
                 <div
                   className="w-9 h-9 rounded-xl flex items-center justify-center"
-                  style={{ background: `linear-gradient(135deg, ${T.blue}, ${T.cyan})`, boxShadow: "0 4px 12px rgba(14,165,233,0.25)" }}
+                  style={{ background: T.blue, boxShadow: "0 4px 12px rgba(14,165,233,0.25)" }}
                 >
                   <UserIcon style={{ color: T.white, width: 18, height: 18 }} />
                 </div>
@@ -353,7 +319,7 @@ export default function Settings() {
                   disabled={loading}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 disabled:opacity-50"
                   style={{
-                    background: `linear-gradient(135deg, ${T.blue}, ${T.blueDark})`,
+                    background: T.blue,
                     color: T.white,
                     boxShadow: "0 4px 14px rgba(14,165,233,0.35)",
                   }}
@@ -377,7 +343,6 @@ export default function Settings() {
 
           {/* Security Card */}
           <Card3D>
-            <div style={{ height: 4, borderRadius: "12px 12px 0 0", background: "linear-gradient(90deg, #7C3AED, #9333EA)" }} />
 
             {/* Card header */}
             <div className="p-5 flex items-center gap-3" style={{ borderBottom: `1px solid ${T.border}` }}>
@@ -472,7 +437,7 @@ export default function Settings() {
         <Card3D>
           <div style={{
             height: 4, borderRadius: "12px 12px 0 0",
-            background: isAdmin ? "linear-gradient(90deg, #7C3AED, #9333EA)" : `linear-gradient(90deg, ${T.navy}, ${T.blue})`,
+            background: isAdmin ? "linear-gradient(90deg, #7C3AED, #9333EA)" : T.navy,
           }} />
 
           {/* Card header */}
@@ -480,7 +445,7 @@ export default function Settings() {
             <div
               className="w-9 h-9 rounded-xl flex items-center justify-center"
               style={{
-                background: isAdmin ? "linear-gradient(135deg, #7C3AED, #9333EA)" : `linear-gradient(135deg, ${T.blue}, ${T.cyan})`,
+                background: isAdmin ? "linear-gradient(135deg, #7C3AED, #9333EA)" : T.blue,
                 boxShadow: isAdmin ? "0 4px 12px rgba(124,58,237,0.25)" : "0 4px 12px rgba(14,165,233,0.25)",
               }}
             >
@@ -508,7 +473,7 @@ export default function Settings() {
                     <span
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold"
                       style={{
-                        background: isAdmin ? "linear-gradient(135deg, #7C3AED, #9333EA)" : `linear-gradient(135deg, ${T.blue}, ${T.blueDark})`,
+                        background: isAdmin ? "linear-gradient(135deg, #7C3AED, #9333EA)" : T.blue,
                         color: T.white,
                         boxShadow: isAdmin ? "0 3px 10px rgba(124,58,237,0.3)" : "0 3px 10px rgba(14,165,233,0.3)",
                       }}

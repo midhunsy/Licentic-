@@ -35,6 +35,13 @@ export const inviteStatus = (user, now = new Date()) => {
 };
 
 /**
+ * Added from the dashboard with a password nobody was told (older versions made a random one and
+ * emailed nothing): never invited, never changed a password. Self sign-ups have no `addedBy`.
+ */
+export const neverChosePassword = (user) =>
+  !inviteStatus(user) && !user?.passwordChangedAt && !!user?.addedBy && !user?.isDefaultPassword;
+
+/**
  * Issues a fresh link for an account and emails it. Returns the link too, so the person who
  * invited them can pass it on if the email doesn't arrive (it works once, and only until it expires).
  */

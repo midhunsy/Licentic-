@@ -20,7 +20,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
+import { KeyRound,
   Plus,
   Edit,
   Trash2,
@@ -41,62 +41,14 @@ import API from "@/api/axiosInstance";
 import { toast } from "react-toastify";
 import { useProductFilter } from "../../context/ProductFilterContext";
 import ActiveProductFilter from "../dashboard/ActiveProductFilter";
+import { T } from "./theme";
+import { Card3D } from "./kit";
 
 // ============================================================
 // THEME PALETTE (matching LicenseCards)
 // ============================================================
-const T = {
-  navy:        "#1B3A5C",
-  navyLight:   "#234B73",
-  blue:        "#0EA5E9",
-  blueDark:    "#0284C7",
-  cyan:        "#22D3EE",
-  cyanSoft:    "#A5F3FC",
-  skyBg:       "#E8F4FA",
-  white:       "#FFFFFF",
-  offWhite:    "#F0F7FB",
-  textDark:    "#0F2A44",
-  textMid:     "#4B6A8A",
-  textLight:   "#8BAAC4",
-  border:      "#D0E3F0",
-  green:       "#10b981",
-  greenSoft:   "#D1FAE5",
-  red:         "#EF4444",
-  redSoft:     "#FEE2E2",
-  amber:       "#F59E0B",
-  amberSoft:   "#FEF3C7",
-  purple:      "#8B5CF6",
-  purpleSoft:  "#EDE9FE",
-  shadow:      "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:    "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowHover: "0 18px 50px -8px rgba(27,58,92,0.28), 0 2px 0 0 rgba(255,255,255,0.35) inset",
-};
 
 // Shared 3D-lift card wrapper
-const Card3D = ({ children, className = "", style = {}, onClick, delay = 0 }) => (
-  <div
-    onClick={onClick}
-    className={`relative rounded-2xl transition-all duration-500 ${onClick ? "cursor-pointer" : ""} ${className}`}
-    style={{
-      background: T.white,
-      border: `1px solid ${T.border}`,
-      boxShadow: T.shadow,
-      transform: "perspective(800px) rotateX(0deg)",
-      animationDelay: `${delay}ms`,
-      ...style,
-    }}
-    onMouseEnter={(e) => {
-      e.currentTarget.style.boxShadow = T.shadowHover;
-      e.currentTarget.style.transform = "perspective(800px) rotateX(1.5deg) translateY(-6px)";
-    }}
-    onMouseLeave={(e) => {
-      e.currentTarget.style.boxShadow = T.shadow;
-      e.currentTarget.style.transform = "perspective(800px) rotateX(0deg) translateY(0)";
-    }}
-  >
-    {children}
-  </div>
-);
 
 // Themed badge pill
 const Pill = ({ children, bg, color, border: borderColor }) => (
@@ -355,25 +307,19 @@ const filteredLicenses = effectiveFilterProductId && effectiveFilterProductId !=
       <ActiveProductFilter />
       
       {/* ---- Header ---- */}
-      <div
-        className="rounded-2xl p-6"
-        style={{ background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`, boxShadow: T.shadowLg }}
-      >
+      <div>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold" style={{ color: T.white }}>License Management</h1>
-            <p className="mt-1 text-sm" style={{ color: T.textLight }}>
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><KeyRound className="h-6 w-6 text-sky-600" />License Management</h1>
+            <p className="mt-1 text-sm text-gray-500">
               Manage your root licenses and allocations
             </p>
           </div>
           <button
             onClick={openCreate}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-300 hover:scale-105"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-300"
             style={{ 
-              background: "rgba(255,255,255,0.12)", 
-              color: T.white, 
-              border: "1px solid rgba(255,255,255,0.2)", 
-              backdropFilter: "blur(8px)" 
+              background: T.white, color: T.textDark, border: `1px solid ${T.border}`, 
             }}
           >
             <Plus className="w-4 h-4" />
@@ -621,7 +567,7 @@ const filteredLicenses = effectiveFilterProductId && effectiveFilterProductId !=
       {/* CREATE/EDIT DIALOG */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="max-w-xl rounded-2xl" style={{ border: `1px solid ${T.border}`, boxShadow: T.shadowLg }}>
-          <div className="px-6 py-4 rounded-t-2xl" style={{ background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`, margin: "-1.5rem -1.5rem 0" }}>
+          <div className="px-6 py-4 rounded-t-2xl" style={{ background: T.navy, margin: "-1.5rem -1.5rem 0" }}>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2" style={{ color: T.white }}>
                 <Key className="w-5 h-5" style={{ color: T.cyan }} />
@@ -904,7 +850,7 @@ const filteredLicenses = effectiveFilterProductId && effectiveFilterProductId !=
               </button>
               <button
                 onClick={handleSave}
-                className="px-4 py-2 rounded-xl text-sm font-semibold transition-all hover:scale-105"
+                className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"
                 style={{ background: T.blue, color: T.white, boxShadow: "0 4px 14px -4px rgba(14,165,233,0.5)" }}
               >
                 {editing ? "Save Changes" : "Create Root License"}
@@ -953,7 +899,7 @@ const filteredLicenses = effectiveFilterProductId && effectiveFilterProductId !=
               </button>
               <button
                 onClick={handleDelete}
-                className="px-4 py-2 rounded-xl text-sm font-semibold transition-all hover:scale-105"
+                className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"
                 style={{ background: T.red, color: T.white, boxShadow: "0 4px 14px -4px rgba(239,68,68,0.5)" }}
               >
                 Delete License

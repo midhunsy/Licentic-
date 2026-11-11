@@ -16,9 +16,9 @@ import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import logger from "../../config/logger.config.js";
 import { sendPasswordResetEmail } from "../../services/email/email.service.js";
-import { normalizeEmail, resolveProjectKey } from "../../utils/projectScope.js";
+import { normalizeEmail } from "../../utils/projectScope.js";
 import { assertStrongPassword } from "../../utils/passwordPolicy.js";
-import { issueInvite, findByInviteToken, inviteStatus, unusablePassword } from "../../services/invite.service.js";
+import { issueInvite, findByInviteToken, inviteStatus, neverChosePassword, unusablePassword } from "../../services/invite.service.js";
 import Organization from "../../models/organization.model.js";
 
 // Short-lived token that only allows finishing a two-factor login
@@ -49,12 +49,12 @@ const recordFailedSignIn = async (email, err, req) => {
 };
 
 export const loginUser = catchAsync(async (req, res, next) => {
-  const { email, password, role, source, tenant } = req.body;
+  const { email, password, role, tenant } = req.body;
 
   // Rejects bad credentials, deactivated accounts, and ambiguous multi-organization emails
   let user;
   try {
-    user = await loginUserService({ email, password, role, source, tenant });
+    user = await loginUserService({ email, password, role, tenant });
   } catch (err) {
     await recordFailedSignIn(email, err, req);
     throw err;
@@ -265,7 +265,7 @@ export const regenerateBackupCodes = catchAsync(async (req, res, next) => {
 
 // Controller to request password reset (email-based)
 export const forgotPassword = catchAsync(async (req, res, next) => {
-  const { email, source, tenant } = req.body;
+  const { email, tenant } = req.body;
 
   if (!email) {
     return next(new ApiError(400, "Email is required"));
@@ -275,9 +275,9 @@ export const forgotPassword = catchAsync(async (req, res, next) => {
   const genericResponse = () =>
     sendResponse(res, 200, "If an account exists for this email, a reset link has been sent");
 
-  // An email can exist once per organization and product project; narrow it when the caller can
+  // An email has one customer account per organization (plus, possibly, a partner account);
+  // `source` is accepted for older product apps but no longer narrows it
   const query = { email: normalizeEmail(email), isDeleted: { $ne: true } };
-  if (source) query.projectKey = resolveProjectKey({ role: "customer", source });
   if (tenant) {
     const org = await findOrganizationBySlug(tenant);
     if (!org) return genericResponse();
@@ -412,7 +412,7 @@ export const acceptInvite = catchAsync(async (req, res, next) => {
  */
 export const resendInvite = catchAsync(async (req, res, next) => {
   if (!mongoose.isValidObjectId(req.params.userId)) return next(new ApiError(400, "Invalid user"));
-  const target = await User.findOne({ _id: req.params.userId, isDeleted: { $ne: true } }).select("name email role tenantId invite isDefaultPassword");
+  const target = await User.findOne({ _id: req.params.userId, isDeleted: { $ne: true } }).select("name email role tenantId invite isDefaultPassword passwordChangedAt addedBy");
   if (!target) return next(new ApiError(404, "User not found"));
 
   const isOrg = ["admin", "company"].includes(req.user.role);
@@ -420,7 +420,8 @@ export const resendInvite = catchAsync(async (req, res, next) => {
   if (!isOrg && !invitedByMe) return next(new ApiError(403, "Only your organization or whoever added this person can invite them again"));
 
   const status = inviteStatus(target);
-  const onTemporaryPassword = !status && target.isDefaultPassword;
+  // An emailed temporary password, or a random one from the dashboard that nobody was ever told
+  const onTemporaryPassword = !status && (target.isDefaultPassword || neverChosePassword(target));
   if (!["pending", "expired"].includes(status) && !onTemporaryPassword) {
     return next(new ApiError(409, "This person has already chosen a password. They can use Forgot password."));
   }

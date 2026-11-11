@@ -128,7 +128,7 @@ const App = () => {
               <Route path="cp-dashboard" element={guarded(["channel_partner"], <ChannelPartnerDashboard />, "/cp-dashboard")} />
               <Route path="license-allocation" element={guarded(PARTNERS, <LicenseAllocation />, "/license-allocation")} />
               <Route path="licenses" element={guarded([...PARTNERS, "admin"], <LicensePage />, "/licenses")} />
-              <Route path="settings" element={guarded(["company"], <SettingsPage />, "/settings")} />
+              <Route path="settings" element={guarded(["company", "admin"], <SettingsPage />, "/settings")} />
               <Route path="users" element={<UsersPage />} />
               <Route path="user-management" element={guarded(["company"], <UserManagement />, "/user-management")} />
 

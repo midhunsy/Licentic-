@@ -37,63 +37,18 @@ import { Badge } from "@/components/ui/badge";
 import API from "@/api/axiosInstance";
 import { toast } from "react-toastify";
 import CreateCustomerForLicense from "./CreateCustomerForLicense";
+import SearchSelect from "../ui/search-select";
 import { useLicenseRefresh } from "@/context/LicenseContext";
 import { useProductFilter } from "@/context/ProductFilterContext";
 import ActiveProductFilter from "../dashboard/ActiveProductFilter";
+import { T } from "./theme";
+import { Card3D } from "./kit";
 
 // ============================================================
 // THEME PALETTE (matching license page)
 // ============================================================
-const T = {
-  navy:        "#1e5a96",
-  navyLight:   "#2a7fba",
-  blue:        "#42a5f5",
-  blueDark:    "#1976d2",
-  cyan:        "#64b5f6",
-  skyBg:       "#e3f2fd",
-  white:       "#FFFFFF",
-  offWhite:    "#f0f4f8",
-  bgGradient:  "#e1e8ed",
-  textDark:    "#0F2A44",
-  textMid:     "#4B6A8A",
-  textLight:   "#8BAAC4",
-  border:      "#D0E3F0",
-  green:       "#10b981",
-  greenSoft:   "#D1FAE5",
-  purple:      "#8b5cf6",
-  purpleSoft:  "#ede9fe",
-  amber:       "#F59E0B",
-  amberSoft:   "#FEF3C7",
-  shadow:      "0 8px 24px -8px rgba(30,90,150,0.15)",
-  shadowLg:    "0 14px 40px -8px rgba(30,90,150,0.22)",
-  shadowHover: "0 18px 50px -8px rgba(30,90,150,0.28)",
-};
 
 // 3D Card Wrapper
-const Card3D = ({ children, className = "", style = {}, onClick, delay = 0 }) => (
-  <div
-    onClick={onClick}
-    className={`relative rounded-3xl transition-all duration-500 ${onClick ? "cursor-pointer" : ""} ${className}`}
-    style={{
-      background: T.white,
-      border: `1px solid ${T.border}`,
-      boxShadow: T.shadow,
-      transform: "perspective(800px) rotateX(0deg)",
-      animationDelay: `${delay}ms`,
-      ...style,
-    }}
-    onMouseEnter={(e) => {
-      e.currentTarget.style.boxShadow = T.shadowHover;
-      e.currentTarget.style.transform = "perspective(800px) rotateX(1.5deg) translateY(-6px)";
-    }}
-    onMouseLeave={(e) => {
-      e.currentTarget.style.boxShadow = T.shadow;
-      e.currentTarget.style.transform = "perspective(800px) rotateX(0deg) translateY(0)";
-    }}
-  >
-    {children}
-  </div>
-);
 
 // Themed badge
 const Pill = ({ children, bg, color, border: borderColor }) => (
@@ -331,41 +286,16 @@ function LicenseAllocation() {
   ];
 
   return (
-    <div className="min-h-screen p-6" style={{ background: `linear-gradient(135deg, ${T.offWhite} 0%, ${T.bgGradient} 100%)` }}>
+    <div className="min-h-screen p-6" style={{ background: T.offWhite }}>
       <div className="max-w-7xl mx-auto space-y-6">
         
         <ActiveProductFilter />
 
-        {/* Enhanced Header */}
-        <div
-          className="rounded-3xl p-8 animate-slideDown"
-          style={{
-            background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`,
-            boxShadow: T.shadowLg,
-          }}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="relative">
-                <div className="absolute inset-0 bg-white/20 rounded-2xl blur-xl"></div>
-                <div className="relative p-4 bg-white/10 backdrop-blur-sm rounded-2xl border border-white/20">
-                  <Award className="w-8 h-8 text-white" />
-                </div>
-              </div>
-              <div>
-                <h1 className="text-3xl font-bold text-white">License Allocation</h1>
-                <p className="text-white/80 mt-1 text-sm">Assign licenses to users in your organization</p>
-              </div>
-            </div>
-            <div className="hidden md:block p-4 bg-white/10 backdrop-blur-sm rounded-2xl border border-white/20">
-              <div className="flex items-center gap-3">
-                <Sparkles className="w-5 h-5 text-white/80" />
-                <div>
-                  <p className="text-xs text-white/60">Quick Access</p>
-                  <p className="text-sm font-semibold text-white">Step-by-Step Wizard</p>
-                </div>
-              </div>
-            </div>
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><Award className="h-6 w-6 text-sky-600" /> Allocate licenses</h1>
+            <p className="mt-1 text-sm text-gray-500">Give a license from one of your pools to a partner or customer, in three steps.</p>
           </div>
         </div>
 
@@ -376,21 +306,21 @@ function LicenseAllocation() {
               label: globalProduct ? `${globalProduct.name} Total` : "Total Licenses",
               value: filteredLicenses.reduce((sum, lic) => sum + lic.totalUnits, 0),
               icon: Package,
-              gradient: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`,
+              gradient: T.navy,
               delay: 0
             },
             {
               label: "Available",
               value: filteredLicenses.reduce((sum, lic) => sum + lic.remainingUnits, 0),
               icon: TrendingUp,
-              gradient: `linear-gradient(135deg, ${T.navyLight} 0%, ${T.blue} 100%)`,
+              gradient: T.navyLight,
               delay: 100
             },
             {
               label: "Total Users",
               value: users.length,
               icon: Users,
-              gradient: `linear-gradient(135deg, ${T.blue} 0%, ${T.cyan} 100%)`,
+              gradient: T.blue,
               delay: 200
             }
           ].map((stat, idx) => (
@@ -415,7 +345,6 @@ function LicenseAllocation() {
 
         {/* Create Customer Section */}
         <Card3D className="overflow-hidden animate-slideUp" delay={300}>
-          <div className="absolute top-0 left-0 w-full h-1 rounded-t-3xl" style={{ background: `linear-gradient(90deg, ${T.green}, #34d399)` }} />
           <div className="p-6" style={{ background: `linear-gradient(135deg, ${T.white} 0%, #f0fdf4 100%)` }}>
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div className="flex items-start gap-3">
@@ -429,7 +358,7 @@ function LicenseAllocation() {
               </div>
               <button
                 onClick={() => setShowCreateCustomer(!showCreateCustomer)}
-                className="px-6 py-3 rounded-xl text-sm font-semibold transition-all duration-200 hover:scale-105"
+                className="px-6 py-3 rounded-xl text-sm font-semibold transition-all duration-200"
                 style={{
                   background: showCreateCustomer ? T.offWhite : `linear-gradient(135deg, ${T.green} 0%, #34d399 100%)`,
                   color: showCreateCustomer ? T.textMid : T.white,
@@ -455,11 +384,14 @@ function LicenseAllocation() {
           {showCreateCustomer && (
             <div className="p-6 border-t" style={{ borderColor: T.border }}>
               <CreateCustomerForLicense
-                onSuccess={() => {
+                onSuccess={async (customer) => {
                   setShowCreateCustomer(false);
-                  toast.success("Customer created successfully");
-                  fetchUsers();
-                  triggerLicenseRefresh();
+                  await fetchUsers();
+                  // Pick them as the recipient straight away (an existing customer may sit outside the list)
+                  if (customer?._id) {
+                    setUsers((prev) => (prev.some((u) => u._id === customer._id) ? prev : [...prev, { ...customer, role: "customer" }]));
+                    setFormData((f) => ({ ...f, recipientId: customer._id }));
+                  }
                 }}
                 onCancel={() => setShowCreateCustomer(false)}
               />
@@ -476,7 +408,7 @@ function LicenseAllocation() {
                 className="h-full rounded-full transition-all duration-500"
                 style={{
                   width: `${((step - 1) / 2) * 100}%`,
-                  background: `linear-gradient(90deg, ${T.navy} 0%, ${T.blue} 100%)`
+                  background: T.navy
                 }}
               />
             </div>
@@ -500,7 +432,7 @@ function LicenseAllocation() {
                       background: isCompleted
                         ? `linear-gradient(135deg, ${T.green} 0%, #34d399 100%)`
                         : isActive
-                        ? `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`
+                        ? T.navy
                         : T.white,
                       border: `2px solid ${isCompleted ? T.green : isActive ? T.navy : T.border}`,
                       boxShadow: isActive || isCompleted ? '0 4px 14px -4px rgba(30,90,150,0.5)' : 'none'
@@ -531,8 +463,7 @@ function LicenseAllocation() {
           {/* STEP 1: Select License */}
           {step === 1 && (
             <Card3D className="overflow-hidden animate-slideUp">
-              <div className="absolute top-0 left-0 w-full h-1 rounded-t-3xl" style={{ background: `linear-gradient(90deg, ${T.navy}, ${T.blue})` }} />
-              <div className="p-8" style={{ background: `linear-gradient(135deg, ${T.white} 0%, ${T.skyBg} 100%)` }}>
+              <div className="p-8" style={{ background: T.white }}>
                 <div className="flex items-center gap-3 mb-6">
                   <div className="p-3 rounded-xl" style={{ background: T.navy }}>
                     <Package className="w-6 h-6 text-white" />
@@ -558,21 +489,17 @@ function LicenseAllocation() {
                         <Sparkles className="w-4 h-4" style={{ color: T.navy }} />
                         Product
                       </Label>
-                      <Select value={selectedProduct} onValueChange={handleProductChange}>
-                        <SelectTrigger className="h-12 border-2 rounded-xl" style={{ borderColor: T.border }}>
-                          <SelectValue placeholder="Choose a product" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {products.map((product) => (
-                            <SelectItem key={product} value={product}>
-                              <div className="flex items-center gap-2">
-                                <Package className="w-4 h-4" style={{ color: T.navy }} />
-                                {product}
-                              </div>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <SearchSelect
+                        aria-label="Product"
+                        value={selectedProduct}
+                        onChange={(v) => handleProductChange(v)}
+                        options={products.map((product) => ({ value: product, label: product }))}
+                        placeholder="Choose a product"
+                        searchPlaceholder="Search products…"
+                        icon={Package}
+                        triggerClassName="h-12 rounded-xl"
+                        className="max-w-md"
+                      />
                     </div>
                   )}
 
@@ -596,32 +523,24 @@ function LicenseAllocation() {
                         <ShieldCheck className="w-4 h-4" style={{ color: T.navy }} />
                         Available License Pool
                       </Label>
-                      <Select
+                      <SearchSelect
+                        aria-label="License pool"
                         value={formData.licenseId}
-                        onValueChange={(value) => setFormData({ ...formData, licenseId: value })}
-                      >
-                        <SelectTrigger className="h-12 border-2 rounded-xl" style={{ borderColor: T.border }}>
-                          <SelectValue placeholder="Choose a license pool" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {filteredLicenses.map((license) => (
-                            <SelectItem
-                              key={license._id}
-                              value={license._id}
-                              disabled={license.remainingUnits <= 0}
-                            >
-                              <div className="flex justify-between items-center w-full gap-4">
-                                <span className="font-medium">
-                                  {license.licenseTypeId?.name || "Unknown License"}
-                                </span>
-                                <Pill bg={T.skyBg} color={T.navy} border={T.border}>
-                                  {license.remainingUnits} available
-                                </Pill>
-                              </div>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        onChange={(value) => setFormData({ ...formData, licenseId: value })}
+                        options={filteredLicenses.map((license) => ({
+                          value: license._id,
+                          label: license.licenseTypeId?.name || "Unknown License",
+                          description: [license.licenseKey, license.endDate ? `until ${new Date(license.endDate).toLocaleDateString("en-IN")}` : null].filter(Boolean).join(" · "),
+                          badge: `${license.remainingUnits} available`,
+                          disabled: license.remainingUnits <= 0,
+                        }))}
+                        placeholder="Choose a license pool"
+                        searchPlaceholder="Search plans…"
+                        emptyText="No pool for this product"
+                        icon={ShieldCheck}
+                        triggerClassName="h-12 rounded-xl"
+                        className="max-w-md"
+                      />
                     </div>
                   )}
 
@@ -686,26 +605,16 @@ function LicenseAllocation() {
                           <Calendar className="w-4 h-4" style={{ color: T.navy }} />
                           Subscription Duration *
                         </Label>
-                        <Select
+                        <SearchSelect
+                          aria-label="Duration"
                           value={formData.billingPeriod}
-                          onValueChange={(value) => setFormData({ ...formData, billingPeriod: value })}
-                        >
-                          <SelectTrigger className="h-12 border-2 rounded-xl" style={{ borderColor: T.border }}>
-                            <SelectValue placeholder="Select duration" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {billingPeriodOptions.map((option) => (
-                              <SelectItem key={option.value} value={option.value}>
-                                <div className="flex justify-between items-center w-full gap-8">
-                                  <span className="font-medium">{option.label}</span>
-                                  <Pill bg={T.skyBg} color={T.navy} border={T.border}>
-                                    {option.days} days
-                                  </Pill>
-                                </div>
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          onChange={(value) => setFormData({ ...formData, billingPeriod: value })}
+                          options={billingPeriodOptions.map((option) => ({ value: option.value, label: option.label, badge: `${option.days} days` }))}
+                          placeholder="Select duration"
+                          searchPlaceholder="Search…"
+                          triggerClassName="h-12 rounded-xl"
+                          className="max-w-md"
+                        />
                         <p className="text-sm text-gray-600 flex items-center gap-2">
                           <CheckCircle2 className="w-4 h-4" style={{ color: T.green }} />
                           The license will be valid for {selectedBillingPeriod?.days} days
@@ -723,9 +632,9 @@ function LicenseAllocation() {
                         !formData.quantity ||
                         !formData.billingPeriod
                       }
-                      className="px-8 py-3 rounded-xl font-semibold transition-all duration-200 hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                      className="px-8 py-3 rounded-xl font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                       style={{
-                        background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`,
+                        background: T.navy,
                         color: T.white,
                         boxShadow: '0 4px 14px -4px rgba(30,90,150,0.5)'
                       }}
@@ -742,8 +651,7 @@ function LicenseAllocation() {
           {/* STEP 2: Choose User */}
           {step === 2 && (
             <Card3D className="overflow-hidden animate-slideUp">
-              <div className="absolute top-0 left-0 w-full h-1 rounded-t-3xl" style={{ background: `linear-gradient(90deg, ${T.purple}, #a78bfa)` }} />
-              <div className="p-8" style={{ background: `linear-gradient(135deg, ${T.white} 0%, ${T.purpleSoft} 100%)` }}>
+              <div className="p-8" style={{ background: T.white }}>
                 <div className="flex items-center gap-3 mb-6">
                   <div className="p-3 rounded-xl" style={{ background: T.purple }}>
                     <Users className="w-6 h-6 text-white" />
@@ -796,41 +704,17 @@ function LicenseAllocation() {
                         {filteredUsers.length} available
                       </Pill>
                     </Label>
-                    <Select
+                    <SearchSelect
+                      aria-label="Recipient"
                       value={formData.recipientId}
-                      onValueChange={(value) => setFormData({ ...formData, recipientId: value })}
-                    >
-                      <SelectTrigger className="h-12 border-2 rounded-xl" style={{ borderColor: T.border }}>
-                        <SelectValue placeholder="Select a user">
-                          {selectedUser ? selectedUser.email : "Select a user"}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent className="max-h-[300px]">
-                        {filteredUsers.length === 0 ? (
-                          <div className="p-8 text-center">
-                            <Users className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-                            <p className="text-sm text-gray-500">No users found matching your filters</p>
-                          </div>
-                        ) : (
-                          filteredUsers.map((u) => {
-                            const roleStyle = getRoleBadgeStyle(u.role);
-                            return (
-                              <SelectItem key={u._id} value={u._id}>
-                                <div className="flex items-center gap-3 py-2">
-                                  <div className="flex-1">
-                                    <p className="font-medium text-gray-900">{u.name}</p>
-                                    <p className="text-xs text-gray-500">{u.email}</p>
-                                  </div>
-                                  <Pill bg={roleStyle.bg} color={roleStyle.color} border={roleStyle.border}>
-                                    {u.role}
-                                  </Pill>
-                                </div>
-                              </SelectItem>
-                            );
-                          })
-                        )}
-                      </SelectContent>
-                    </Select>
+                      onChange={(value) => setFormData({ ...formData, recipientId: value })}
+                      options={filteredUsers.map((u) => ({ value: u._id, label: u.name || u.email, description: u.email, badge: (u.role || "").replace("_", " ") }))}
+                      placeholder="Select a user"
+                      searchPlaceholder="Search by name or email…"
+                      emptyText="No users found matching your filters"
+                      icon={Users}
+                      triggerClassName="h-12 rounded-xl"
+                    />
                   </div>
 
                   {/* Selected User Details */}
@@ -872,7 +756,7 @@ function LicenseAllocation() {
                     <button
                       onClick={handleBack}
                       disabled={loading}
-                      className="px-6 py-3 rounded-xl font-semibold transition-all duration-200 hover:scale-105 flex items-center gap-2"
+                      className="px-6 py-3 rounded-xl font-semibold transition-all duration-200 flex items-center gap-2"
                       style={{
                         background: T.offWhite,
                         color: T.textMid,
@@ -885,7 +769,7 @@ function LicenseAllocation() {
                     <button
                       onClick={handleNext}
                       disabled={!formData.recipientId}
-                      className="px-8 py-3 rounded-xl font-semibold transition-all duration-200 hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                      className="px-8 py-3 rounded-xl font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                       style={{
                         background: `linear-gradient(135deg, ${T.purple} 0%, #a78bfa 100%)`,
                         color: T.white,
@@ -904,8 +788,7 @@ function LicenseAllocation() {
           {/* STEP 3: Review & Confirm */}
           {step === 3 && (
             <Card3D className="overflow-hidden animate-slideUp">
-              <div className="absolute top-0 left-0 w-full h-1 rounded-t-3xl" style={{ background: `linear-gradient(90deg, ${T.green}, #34d399)` }} />
-              <div className="p-8" style={{ background: `linear-gradient(135deg, ${T.white} 0%, ${T.greenSoft} 100%)` }}>
+              <div className="p-8" style={{ background: T.white }}>
                 <div className="flex items-center gap-3 mb-6">
                   <div className="p-3 rounded-xl" style={{ background: T.green }}>
                     <CheckCircle2 className="w-6 h-6 text-white" />
@@ -987,7 +870,7 @@ function LicenseAllocation() {
                     <button
                       onClick={handleBack}
                       disabled={loading}
-                      className="px-6 py-3 rounded-xl font-semibold transition-all duration-200 hover:scale-105 flex items-center gap-2"
+                      className="px-6 py-3 rounded-xl font-semibold transition-all duration-200 flex items-center gap-2"
                       style={{
                         background: T.offWhite,
                         color: T.textMid,
@@ -1000,7 +883,7 @@ function LicenseAllocation() {
                     <button
                       onClick={handleSubmit}
                       disabled={loading}
-                      className="px-8 py-3 rounded-xl font-semibold transition-all duration-200 hover:scale-105 disabled:opacity-50 flex items-center gap-2"
+                      className="px-8 py-3 rounded-xl font-semibold transition-all duration-200 disabled:opacity-50 flex items-center gap-2"
                       style={{
                         background: loading ? T.textLight : `linear-gradient(135deg, ${T.green} 0%, #34d399 100%)`,
                         color: T.white,

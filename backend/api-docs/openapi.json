@@ -1076,7 +1076,7 @@
         "tags": [
           "Cors"
         ],
-        "summary": "GET /api/cors-config",
+        "summary": "Reading the list needs a sign-in too: it maps which sites the API trusts",
         "responses": {
           "200": {
             "description": "Success"
@@ -1084,11 +1084,22 @@
           "400": {
             "$ref": "#/components/responses/Error"
           },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
           "500": {
             "$ref": "#/components/responses/Error"
           }
         },
-        "security": []
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Roles: company, admin"
       },
       "post": {
         "tags": [
@@ -1117,7 +1128,6 @@
             "bearerAuth": []
           }
         ],
-        "description": "Roles: company",
         "requestBody": {
           "required": false,
           "content": {
@@ -1168,7 +1178,6 @@
             "bearerAuth": []
           }
         ],
-        "description": "Roles: company",
         "requestBody": {
           "required": false,
           "content": {
@@ -1216,8 +1225,7 @@
           {
             "bearerAuth": []
           }
-        ],
-        "description": "Roles: company"
+        ]
       }
     },
     "/api/customer-support": {

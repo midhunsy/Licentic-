@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import { PackagePlus, Loader2, Inbox, Send, X, Check, Clock } from "lucide-react";
@@ -235,10 +235,17 @@ export default function StockRequestsPage() {
   const [filling, setFilling] = useState(null);
   const [declining, setDeclining] = useState(null);
 
+  // Opening the page with nothing waiting shows the history instead of an empty box
+  const autoAll = useRef(false);
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const { data: d } = await API.get(`/api/stock-requests?box=${box}${status ? `&status=${status}` : ""}`);
+      if (status === "pending" && !d.requests?.length && !autoAll.current) {
+        autoAll.current = true;
+        setStatus("");
+        return;
+      }
       setData(d);
     } catch (err) {
       toast.error(err.response?.data?.message || "Could not load stock requests");
@@ -297,9 +304,19 @@ export default function StockRequestsPage() {
           {loading && !data ? (
             <div className="py-12 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
           ) : requests.length === 0 ? (
-            <div className="text-center py-12 text-sm text-gray-500 space-y-1">
+            <div className="text-center py-12 px-6 text-sm text-gray-500 space-y-2">
               <Clock className="h-8 w-8 text-gray-300 mx-auto" />
-              <p>{status === "pending" ? "Nothing waiting." : "No requests here."}</p>
+              <p className="font-medium text-gray-700">{status === "pending" ? "Nothing waiting." : status ? "No requests with this status." : "No stock requests yet."}</p>
+              <p className="max-w-md mx-auto">
+                {box === "incoming"
+                  ? role === "company"
+                    ? "When a distributor or channel partner runs low on licenses, they ask from their own Stock requests page. Their request appears here, and you allocate from your pool in one click or decline it."
+                    : "When one of your channel partners asks you for licenses, the request appears here."
+                  : "Running low on licenses? Ask your upline for more; you'll see here when they're allocated."}
+              </p>
+              {box === "mine" && (
+                <Button className="mt-2" onClick={() => setAsking({ plan: "" })}><PackagePlus /> Ask for more licenses</Button>
+              )}
             </div>
           ) : (
             <ul>

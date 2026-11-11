@@ -12,6 +12,7 @@ import catchAsync from "../../utils/catchAsync.js";
 import User from "../../models/user.model.js";
 import ApiError from "../../utils/ApiError.js";
 import { assertProjectUserUnique, normalizeEmail } from "../../utils/projectScope.js";
+import { assertCustomerReachable } from "../../services/partnerScope.service.js";
 
 // Which roles each caller may create. Anonymous sign-up is customer-only;
 // company and admin accounts are created by an operator (scripts/create-user.mjs).
@@ -55,18 +56,39 @@ export const createUser = catchAsync(async (req, res, next) => {
   // to the organization named by `tenant`, else the one that owns the `source` product
   const tenantId = req.user?.tenantId || (await resolveTenantForPublicRequest({ tenant, source }));
 
-  const user = await createUserService({
-    name,
-    email,
-    password,
-    role,
-    orgName,
-    source,
-    tenantId,
-    ...(stateCode ? { stateCode } : {}),
-    ...(parentDistributor ? { parentDistributor } : {}),
-    ...(req.user ? { addedBy: req.user.staff?.id || req.user.userid } : {}),
-  });
+  let user;
+  try {
+    user = await createUserService({
+      name,
+      email,
+      password,
+      role,
+      orgName,
+      source,
+      tenantId,
+      ...(stateCode ? { stateCode } : {}),
+      ...(parentDistributor ? { parentDistributor } : {}),
+      ...(req.user ? { addedBy: req.user.staff?.id || req.user.userid } : {}),
+    });
+  } catch (err) {
+    // A customer already on file (say, for another product): the dashboard picks that account
+    // instead, so one person keeps one login for all their licenses
+    if (err.existingUserId && req.user && role === "customer") {
+      const existing = await User.findById(err.existingUserId).select("name email role isDeleted").lean();
+      if (existing.isDeleted) {
+        throw new ApiError(409, `${existing.email} is a deactivated customer. Reactivate them in User Management to give them a license.`);
+      }
+      if (["distributor", "channel_partner"].includes(callerRole)) {
+        await assertCustomerReachable({ _id: req.user.userid, role: callerRole }, existing._id);
+      }
+      return res.status(409).json({
+        success: false,
+        message: `${existing.email} is already a customer, so their existing account is used. Pick a plan to give them the new product.`,
+        existingUser: { _id: existing._id, name: existing.name, email: existing.email, role: existing.role },
+      });
+    }
+    throw err;
+  }
 
   await recordAudit({ action: "user.create", entityType: "user", entityId: user._id, tenantId, after: { role, email: user.email } });
 
@@ -113,8 +135,6 @@ export const updateUser = catchAsync(async (req, res, next) => {
   if (updateData.email && updateData.email.toLowerCase() !== userExists.email.toLowerCase()) {
     await assertProjectUserUnique(User, {
       role: userExists.role,
-      source: userExists.source,
-      orgName: userExists.orgName,
       email: updateData.email,
       excludeId: userId,
     });

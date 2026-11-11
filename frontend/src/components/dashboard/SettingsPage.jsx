@@ -1,354 +1,254 @@
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Trash2, RefreshCw, Globe, Copy, Loader2, Lock, Info, CheckCircle2 } from "lucide-react";
+import { toast } from "react-toastify";
+import API from "@/api/axiosInstance";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
-import { Plus, Trash2, RefreshCw, Globe, AlertTriangle, Copy } from "lucide-react";
-import API from "@/api/axiosInstance";
-import { toast } from "react-toastify";
-import { effectiveRole } from "@/lib/access";
+import { PageHeader } from "./kit";
 
-const T = {
-  navy:      "#1B3A5C",
-  navyLight: "#234B73",
-  blue:      "#0EA5E9",
-  cyan:      "#22D3EE",
-  skyBg:     "#E8F4FA",
-  white:     "#FFFFFF",
-  offWhite:  "#F0F7FB",
-  textDark:  "#0F2A44",
-  textMid:   "#4B6A8A",
-  textLight: "#8BAAC4",
-  border:    "#D0E3F0",
-  green:     "#10b981",
-  greenSoft: "#D1FAE5",
-  red:       "#EF4444",
-  redSoft:   "#FEE2E2",
-  amber:     "#F59E0B",
-  amberSoft: "#FEF3C7",
-  shadow:    "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:  "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
+// The exact text a browser sends as its Origin (mirrors the API's normalizeOrigin)
+const toOrigin = (value) => {
+  let text = String(value || "").trim();
+  if (!text) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = `https://${text}`;
+  try {
+    const url = new URL(text);
+    if (!["http:", "https:"].includes(url.protocol) || !url.hostname) return null;
+    return url.origin.toLowerCase();
+  } catch {
+    return null;
+  }
 };
 
-const Pill = ({ children, bg, color, border: borderColor }) => (
-  <span
-    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold"
-    style={{ background: bg, color, border: `1px solid ${borderColor || bg}` }}
-  >
-    {children}
-  </span>
-);
-
-const sourceStyle = {
-  manual:  { bg: "#E0F2FE", color: T.blue },
-  env:     { bg: T.amberSoft, color: T.amber },
-  default: { bg: "#E7F5FF", color: "#0284C7" },
+const SOURCE = {
+  manual: ["Added here", "bg-sky-50 text-sky-700 border-sky-200"],
+  default: ["Built in", "bg-gray-50 text-gray-600 border-gray-200"],
+  env: ["Server setting", "bg-amber-50 text-amber-700 border-amber-200"],
 };
 
+/**
+ * System settings → Allowed websites. A website on this list may call the Licentic API from a
+ * visitor's browser (a product site showing a customer's license details, a pricing page…).
+ * Changes apply at once: no code change, no restart.
+ */
 export default function SettingsPage() {
-  const [origins, setOrigins] = useState([]);
-  const [allowed, setAllowed] = useState([]);
+  const [data, setData] = useState({ origins: [], allowed: [], canManage: false });
   const [loading, setLoading] = useState(true);
-
   const [form, setForm] = useState({ origin: "", label: "" });
   const [saving, setSaving] = useState(false);
-
+  const [busyId, setBusyId] = useState(null);
   const [toDelete, setToDelete] = useState(null);
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
-  const role = effectiveRole(JSON.parse(localStorage.getItem("user") || "{}"));
-  const canManage = role === "company";
-
-  const fetchOrigins = async () => {
+  const load = async () => {
+    setLoading(true);
     try {
-      setLoading(true);
-      const res = await API.get("/api/cors-config");
-      setOrigins(res.data.origins || []);
-      setAllowed(res.data.allowed || []);
+      const { data: d } = await API.get("/api/cors-config");
+      setData({ origins: d.origins || [], allowed: d.allowed || [], canManage: !!d.canManage });
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to load CORS origins");
+      toast.error(err.response?.data?.message || "Could not load the allowed websites");
     } finally {
       setLoading(false);
     }
   };
-
   useEffect(() => {
-    fetchOrigins();
+    load();
   }, []);
 
-  const handleAdd = async () => {
-    if (!form.origin.trim()) {
-      toast.error("Origin URL is required");
-      return;
-    }
+  const preview = toOrigin(form.origin);
+  const already = preview && data.origins.some((o) => (o.effectiveOrigin || o.origin) === preview && o.enabled);
+  // Allowed by the server's own settings (the dashboard's address…), not listed below
+  const fromServer = useMemo(() => {
+    const listed = new Set(data.origins.map((o) => o.effectiveOrigin || o.origin));
+    return data.allowed.filter((o) => !listed.has(o));
+  }, [data]);
+
+  const add = async (e) => {
+    e.preventDefault();
+    if (!preview) return toast.error("Enter a website address such as https://example.com");
+    setSaving(true);
     try {
-      setSaving(true);
-      await API.post("/api/cors-config", {
-        origin: form.origin.trim(),
-        label: form.label.trim() || null,
-      });
-      toast.success("CORS origin added");
+      const { data: d } = await API.post("/api/cors-config", { origin: preview, label: form.label.trim() || null });
+      toast.success(d.message || `${preview} can now use the API`);
       setForm({ origin: "", label: "" });
-      fetchOrigins();
+      load();
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to add CORS origin");
+      toast.error(err.response?.data?.message || "Could not add the website");
     } finally {
       setSaving(false);
     }
   };
 
-  const toggleEnabled = async (origin, next) => {
+  const toggle = async (o) => {
+    setBusyId(o._id);
     try {
-      await API.patch(`/api/cors-config/${origin._id}`, { enabled: next });
-      fetchOrigins();
+      await API.patch(`/api/cors-config/${o._id}`, { enabled: !o.enabled });
+      toast.success(o.enabled ? `${o.origin} switched off` : `${o.origin} switched on`);
+      load();
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to update origin");
+      toast.error(err.response?.data?.message || "Could not update the website");
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const openDelete = (origin) => {
-    setToDelete(origin);
-    setIsDeleteOpen(true);
-  };
-
-  const handleDelete = async () => {
+  const remove = async () => {
     if (!toDelete) return;
+    setBusyId(toDelete._id);
     try {
       await API.delete(`/api/cors-config/${toDelete._id}`);
-      toast.success("CORS origin removed");
-      setIsDeleteOpen(false);
+      toast.success(`${toDelete.origin} removed`);
       setToDelete(null);
-      fetchOrigins();
+      load();
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to remove origin");
+      toast.error(err.response?.data?.message || "Could not remove the website");
+    } finally {
+      setBusyId(null);
     }
   };
 
   const copyAllowed = async () => {
     try {
-      await navigator.clipboard.writeText(allowed.join("\n"));
-      toast.success("Copied allowed origins");
+      await navigator.clipboard.writeText(data.allowed.join("\n"));
+      toast.success("Allowed websites copied");
     } catch {
       toast.error("Clipboard not available");
     }
   };
 
   return (
-    <div className="space-y-6 p-8" style={{ background: T.offWhite, minHeight: "100vh" }}>
-      <div
-        className="rounded-2xl p-6"
-        style={{ background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 100%)`, boxShadow: T.shadowLg }}
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold" style={{ color: T.white }}>System Settings</h1>
-            <p className="mt-1 text-sm" style={{ color: T.textLight }}>
-              Manage CORS origins allowed to call the LMS API
-            </p>
-          </div>
-          <button
-            onClick={fetchOrigins}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-300 hover:scale-105"
-            style={{ background: "rgba(255,255,255,0.12)", color: T.white, border: "1px solid rgba(255,255,255,0.2)" }}
-          >
-            <RefreshCw className="w-4 h-4" />
-            Refresh
-          </button>
-        </div>
-      </div>
+    <div className="p-4 sm:p-6 space-y-5">
+      <PageHeader
+        icon={Globe}
+        title="System settings"
+        description="Websites that may call the Licentic API from a visitor's browser, for example a product's website showing a customer's license details. Changes apply immediately: no code change or restart."
+        actions={
+          <Button variant="outline" onClick={load} disabled={loading}>
+            <RefreshCw className={loading ? "animate-spin" : ""} /> Refresh
+          </Button>
+        }
+      />
 
-      {canManage && (
-        <div
-          className="rounded-2xl p-6"
-          style={{ background: T.white, border: `1px solid ${T.border}`, boxShadow: T.shadow }}
-        >
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: T.skyBg }}>
-              <Globe className="w-5 h-5" style={{ color: T.blue }} />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold" style={{ color: T.textDark }}>Add Allowed Origin</h2>
-              <p className="text-sm" style={{ color: T.textMid }}>Must be a full http(s) URL</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
-            <div className="space-y-1.5">
-              <Label className="text-sm font-semibold" style={{ color: T.textMid }}>Origin URL</Label>
-              <Input
-                placeholder="https://my-app.example.com"
-                value={form.origin}
-                onChange={(e) => setForm({ ...form, origin: e.target.value })}
-                className="h-11 rounded-xl"
-                style={{ border: `2px solid ${T.border}`, background: T.offWhite }}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-sm font-semibold" style={{ color: T.textMid }}>Label (optional)</Label>
-              <Input
-                placeholder="e.g. Customer dashboard"
-                value={form.label}
-                onChange={(e) => setForm({ ...form, label: e.target.value })}
-                className="h-11 rounded-xl"
-                style={{ border: `2px solid ${T.border}`, background: T.offWhite }}
-              />
-            </div>
-            <Button
-              onClick={handleAdd}
-              disabled={saving}
-              className="h-11 px-6 rounded-xl font-semibold transition-all hover:scale-105"
-              style={{ background: T.blue, color: T.white, boxShadow: "0 4px 14px -4px rgba(14,165,233,0.5)" }}
-            >
-              <Plus className="w-4 h-4 mr-2" />
-              {saving ? "Adding..." : "Add Origin"}
-            </Button>
-          </div>
+      {!loading && !data.canManage && (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <Lock className="h-4 w-4 mt-0.5 shrink-0" />
+          <span>Only the platform&apos;s administrators can change this list, because a website on it can use the API for every organization. Ask them to add your website.</span>
         </div>
       )}
 
-      <div
-        className="rounded-2xl p-6"
-        style={{ background: T.white, border: `1px solid ${T.border}`, boxShadow: T.shadow }}
-      >
-        <div className="flex items-center justify-between mb-4">
+      {data.canManage && (
+        <form onSubmit={add} className="rounded-xl border border-gray-200 bg-white p-5 space-y-4 shadow-xs">
           <div>
-            <h2 className="text-lg font-bold" style={{ color: T.textDark }}>Allowed Origins ({origins.length})</h2>
-            <p className="text-sm" style={{ color: T.textMid }}>Live list enforced by the CORS middleware</p>
+            <h2 className="text-base font-semibold text-gray-900">Allow a website</h2>
+            <p className="text-sm text-gray-500">Paste the site&apos;s address; only the part a browser checks is kept.</p>
           </div>
-          <button
-            onClick={copyAllowed}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-all"
-            style={{ background: T.skyBg, color: T.blue, border: `1px solid ${T.border}` }}
-          >
-            <Copy className="w-4 h-4" />
-            Copy active list
-          </button>
+          <div className="grid gap-3 md:grid-cols-[2fr_1.4fr_auto] md:items-end">
+            <label className="block text-sm text-gray-700 space-y-1">
+              <span className="font-medium">Website address</span>
+              <Input placeholder="https://www.example.com" value={form.origin} onChange={(e) => setForm({ ...form, origin: e.target.value })} autoComplete="off" />
+            </label>
+            <label className="block text-sm text-gray-700 space-y-1">
+              <span className="font-medium">Name (optional)</span>
+              <Input placeholder="e.g. GeoTrack website" maxLength={100} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+            </label>
+            <Button type="submit" disabled={saving || !preview || already}>
+              {saving ? <Loader2 className="animate-spin" /> : <Plus />} Allow
+            </Button>
+          </div>
+          {form.origin.trim() && (
+            <p className={`text-xs ${preview ? (already ? "text-emerald-700" : "text-gray-600") : "text-red-600"}`}>
+              {!preview
+                ? "That isn't a website address."
+                : already
+                  ? <><CheckCircle2 className="inline h-3.5 w-3.5 -mt-0.5" /> {preview} is already allowed.</>
+                  : <>Will allow <b className="font-mono">{preview}</b>.</>}
+            </p>
+          )}
+          <p className="flex items-start gap-1.5 text-xs text-gray-500">
+            <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+            https:// and http://, and the address with and without www, are different websites to a browser. Add each one the site is opened with.
+          </p>
+        </form>
+      )}
+
+      <div className="rounded-xl border border-gray-200 bg-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">Allowed websites ({data.origins.filter((o) => o.enabled).length} on)</h2>
+            <p className="text-sm text-gray-500">Switched-off websites are kept here and can be switched back on.</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={copyAllowed} disabled={!data.allowed.length}>
+            <Copy /> Copy the live list
+          </Button>
         </div>
 
         {loading ? (
-          <div className="space-y-2">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-14 rounded-xl animate-pulse" style={{ background: T.skyBg }} />
-            ))}
-          </div>
-        ) : origins.length === 0 ? (
-          <div className="p-8 text-center" style={{ color: T.textLight }}>
-            No origins configured yet.
-          </div>
+          <div className="py-12 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
+        ) : data.origins.length === 0 ? (
+          <p className="py-12 text-center text-sm text-gray-500">No websites added yet.</p>
         ) : (
-          <div className="space-y-2">
-            {origins.map((origin) => {
-              const st = sourceStyle[origin.source] || sourceStyle.default;
+          <ul className="divide-y divide-gray-100">
+            {data.origins.map((o) => {
+              const [label, tone] = SOURCE[o.source] || SOURCE.manual;
+              const shown = o.effectiveOrigin || o.origin;
               return (
-                <div
-                  key={origin._id}
-                  className="flex items-center justify-between gap-4 p-4 rounded-xl"
-                  style={{ background: T.offWhite, border: `1px solid ${T.border}` }}
-                >
-                  <div className="flex items-center gap-3 flex-1 min-w-0">
-                    <Globe className="w-4 h-4 flex-shrink-0" style={{ color: origin.enabled ? T.blue : T.textLight }} />
+                <li key={o._id} className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <Globe className={`h-4 w-4 shrink-0 ${o.enabled ? "text-sky-600" : "text-gray-300"}`} />
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold truncate" style={{ color: origin.enabled ? T.textDark : T.textLight }}>
-                        {origin.origin}
+                      <p className={`truncate font-mono text-sm ${o.enabled ? "text-gray-900" : "text-gray-400 line-through"}`}>{shown}</p>
+                      <p className="truncate text-xs text-gray-500">
+                        {o.label || "No name"}
+                        {shown !== o.origin && <> · saved as “{o.origin}”, checked as {shown}</>}
                       </p>
-                      {origin.label && (
-                        <p className="text-xs truncate" style={{ color: T.textMid }}>{origin.label}</p>
-                      )}
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <Pill bg={st.bg} color={st.color}>{origin.source}</Pill>
-                    {origin.enabled ? (
-                      <Pill bg={T.greenSoft} color={T.green}>Enabled</Pill>
-                    ) : (
-                      <Pill bg={T.redSoft} color={T.red}>Disabled</Pill>
-                    )}
-                    {canManage && origin.source !== "default" && (
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${tone}`}>{label}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${o.enabled ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>{o.enabled ? "On" : "Off"}</span>
+                    {data.canManage && (
                       <>
-                        <button
-                          onClick={() => toggleEnabled(origin, !origin.enabled)}
-                          className="text-xs font-medium px-3 py-1.5 rounded-lg transition-all"
-                          style={{
-                            background: origin.enabled ? "transparent" : T.skyBg,
-                            color: T.blue,
-                            border: `1px solid ${T.border}`,
-                          }}
-                        >
-                          {origin.enabled ? "Disable" : "Enable"}
-                        </button>
-                        <button
-                          onClick={() => openDelete(origin)}
-                          className="p-2 rounded-lg transition-colors hover:bg-red-50"
-                          style={{ color: T.red }}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <Button variant="outline" size="sm" disabled={busyId === o._id} onClick={() => toggle(o)}>
+                          {o.enabled ? "Switch off" : "Switch on"}
+                        </Button>
+                        {o.source !== "default" && (
+                          <Button variant="ghost" size="sm" className="text-red-600 hover:bg-red-50 hover:text-red-700" aria-label={`Remove ${shown}`} onClick={() => setToDelete(o)}>
+                            <Trash2 />
+                          </Button>
+                        )}
                       </>
                     )}
                   </div>
-                </div>
+                </li>
               );
             })}
+          </ul>
+        )}
+
+        {fromServer.length > 0 && (
+          <div className="border-t border-gray-100 px-5 py-3 text-xs text-gray-500">
+            Always allowed by the server&apos;s own settings: <span className="font-mono">{fromServer.join(", ")}</span>
           </div>
         )}
       </div>
 
-      {/* DELETE CONFIRMATION */}
-      <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
-        <DialogContent
-          className="max-w-md rounded-2xl p-0 overflow-hidden"
-          style={{ border: `1px solid ${T.border}`, boxShadow: T.shadowLg }}
-        >
-          <div className="px-6 py-5" style={{ background: `linear-gradient(135deg, #991B1B 0%, #DC2626 100%)` }}>
-            <DialogHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full flex items-center justify-center" style={{ background: "rgba(255,255,255,0.15)" }}>
-                  <AlertTriangle className="h-6 w-6" style={{ color: T.white }} />
-                </div>
-                <div>
-                  <DialogTitle className="text-xl font-bold" style={{ color: T.white }}>
-                    Remove CORS Origin
-                  </DialogTitle>
-                  <DialogDescription style={{ color: "rgba(255,255,255,0.7)" }}>
-                    This domain will no longer be allowed to call the API
-                  </DialogDescription>
-                </div>
-              </div>
-            </DialogHeader>
-          </div>
-
-          <div className="p-6">
-            <p style={{ color: T.textMid }}>
-              Are you sure you want to remove{" "}
-              <strong style={{ color: T.textDark }}>{toDelete?.origin}</strong>?
-              Requests from this origin will be blocked.
-            </p>
-          </div>
-
-          <DialogFooter className="px-6 pb-6 gap-2 sm:gap-0">
-            <Button
-              variant="outline"
-              onClick={() => setIsDeleteOpen(false)}
-              className="px-6 rounded-xl"
-              style={{ borderColor: T.border, color: T.textMid }}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleDelete}
-              className="px-6 rounded-xl font-semibold"
-              style={{ background: "#DC2626", color: T.white }}
-            >
-              <Trash2 className="w-4 h-4 mr-2" />
-              Remove Origin
+      <Dialog open={!!toDelete} onOpenChange={(open) => !open && setToDelete(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Remove {toDelete?.effectiveOrigin || toDelete?.origin}?</DialogTitle>
+            <DialogDescription>Its pages will no longer be able to call the API from a browser. To pause it instead, switch it off.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setToDelete(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={busyId === toDelete?._id} onClick={remove}>
+              <Trash2 /> Remove
             </Button>
           </DialogFooter>
         </DialogContent>
