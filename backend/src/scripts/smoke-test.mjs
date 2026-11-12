@@ -740,6 +740,32 @@ const run = async () => {
     await mustCreate("DELETE cors origin", "DELETE", `/api/cors-config/${corsId}`, { token: companyToken });
   }
 
+  // ---------------------------------------------------------------- EMAIL DELIVERY (System Settings)
+  // The test server has no Microsoft 365 settings: the page must say exactly that
+  const mailStatus = await call("GET", "/api/system/email", { token: companyToken });
+  check(
+    "Email: status names the missing server settings",
+    mailStatus.status === 200 && mailStatus.json?.state === "not_configured" && (mailStatus.json?.missing || []).includes("MICROSOFT_TENANT_ID"),
+    `got ${mailStatus.status}: ${JSON.stringify(mailStatus.json).slice(0, 200)}`
+  );
+  check(
+    "Email: emails that didn't go out are listed with what to do",
+    (mailStatus.json?.problems || []).length > 0 && (mailStatus.json.problems || []).every((x) => x.lastError) && /backend\/\.env/.test(mailStatus.json?.latestHint || ""),
+    JSON.stringify(mailStatus.json?.problems?.[0] || {}).slice(0, 200)
+  );
+  const mailTest = await call("POST", "/api/system/email/test", { token: companyToken, body: { to: "owner@example.com" } });
+  check(
+    "Email: a test email reports Microsoft's answer and the fix",
+    mailTest.status === 200 && mailTest.json?.sent === false && /MICROSOFT_TENANT_ID/.test(mailTest.json?.error || "") && /backend\/\.env/.test(mailTest.json?.hint || ""),
+    `got ${mailTest.status}: ${JSON.stringify(mailTest.json).slice(0, 200)}`
+  );
+  const mailBadTo = await call("POST", "/api/system/email/test", { token: companyToken, body: { to: "not-an-email" } });
+  check("Email: a test needs a real address (400)", mailBadTo.status === 400, `got ${mailBadTo.status}`);
+  const mailRetry = await call("POST", "/api/system/email/retry", { token: companyToken });
+  check("Email: waiting emails can be retried now", mailRetry.status === 200 && typeof mailRetry.json?.retried === "number", `got ${mailRetry.status}`);
+  const mailCust = await call("GET", "/api/system/email", { token: custToken });
+  check("Email: customers can't see email delivery (403)", mailCust.status === 403, `got ${mailCust.status}`);
+
   // ---------------------------------------------------------------- FEEDBACK
   const fbCode = p1.json?.product?.productId;
   const fbPre = await fetch(`${BASE}/api/public/feedback/${fbCode}`, {
@@ -1219,6 +1245,8 @@ const run = async () => {
 
   const fbB = await call("GET", `/api/feedback?status=all&q=${encodeURIComponent(fbMsg)}`, { token: tokenB });
   check("P2: another organization doesn't see this organization's feedback", fbB.status === 200 && fbB.json?.total === 0, `got ${fbB.status}: total=${fbB.json?.total}`);
+  const mailB = await call("POST", "/api/system/email/test", { token: tokenB, body: { to: "someone@example.com" } });
+  check("P2: another organization's owner can't use the platform's email test (403)", mailB.status === 403, `got ${mailB.status}`);
   const corsB = await call("POST", "/api/cors-config", { token: tokenB, body: { origin: "https://org-b-site.example" } });
   check("P2: another organization's owner can't open the API to a website (403)", corsB.status === 403, `got ${corsB.status}`);
   const productB = await mustCreate("P2: org B creates a product", "POST", "/api/product/create", {
@@ -1304,7 +1332,12 @@ const run = async () => {
   // ---------------------------------------------------------------- PHASE 2: AUDIT + SUSPENSION
   const auditA = await call("GET", "/api/audit-logs?limit=100", { token: companyToken3 });
   const actionsA = (auditA.json?.entries || []).map((e) => e.action);
-  check("P2: audit log records sensitive actions", ["user.deactivate", "license.allocate", "api_key.create", "auth.mfa_enable"].every((a) => actionsA.includes(a)), actionsA.slice(0, 12).join(","));
+  // Looked up by action: the newest 100 entries depend on how many other tests ran before
+  const sensitive = ["user.deactivate", "license.allocate", "api_key.create", "auth.mfa_enable"];
+  const foundSensitive = await Promise.all(
+    sensitive.map(async (a) => ((await call("GET", `/api/audit-logs?limit=1&action=${a}`, { token: companyToken3 })).json?.entries || []).length > 0)
+  );
+  check("P2: audit log records sensitive actions", foundSensitive.every(Boolean), sensitive.filter((a, i) => !foundSensitive[i]).join(",") || actionsA.slice(0, 12).join(","));
   const auditB = await call("GET", "/api/audit-logs?limit=100", { token: tokenB });
   check("P2: org B's audit log doesn't show org A's actions", auditB.ok && !(auditB.json?.entries || []).some((e) => e.action === "user.deactivate"), `count=${auditB.json?.entries?.length}`);
 

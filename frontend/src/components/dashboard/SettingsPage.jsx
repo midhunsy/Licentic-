@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Trash2, RefreshCw, Globe, Copy, Loader2, Lock, Info, CheckCircle2 } from "lucide-react";
+import { Plus, Trash2, RefreshCw, Globe, Copy, Loader2, Lock, Info, CheckCircle2, Mail, AlertTriangle, Send } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import { toast } from "react-toastify";
 import API from "@/api/axiosInstance";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,155 @@ const SOURCE = {
   default: ["Built in", "bg-gray-50 text-gray-600 border-gray-200"],
   env: ["Server setting", "bg-amber-50 text-amber-700 border-amber-200"],
 };
+
+
+const EMAIL_STATE = {
+  ok: ["Working", "bg-emerald-50 text-emerald-700 border-emerald-200"],
+  problems: ["Problems", "bg-red-50 text-red-700 border-red-200"],
+  not_configured: ["Not set up", "bg-amber-50 text-amber-800 border-amber-200"],
+};
+
+/**
+ * Email delivery: invitations, license keys, invoices and reminders all go out through Microsoft
+ * 365 as one sender. Shows whether it works, what failed and why, and sends a test on demand.
+ */
+function EmailHealth() {
+  const { user } = useAuth();
+  const [status, setStatus] = useState(null);
+  const [hidden, setHidden] = useState(false);
+  const [to, setTo] = useState(user?.email || "");
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState(null);
+  const [retrying, setRetrying] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+
+  const load = async () => {
+    try {
+      const { data } = await API.get("/api/system/email");
+      setStatus(data);
+    } catch (err) {
+      if (err.response?.status === 403) setHidden(true);
+      else toast.error(err.response?.data?.message || "Could not load email status");
+    }
+  };
+  useEffect(() => {
+    load();
+  }, []);
+
+  const test = async (e) => {
+    e.preventDefault();
+    setTesting(true);
+    setResult(null);
+    try {
+      const { data } = await API.post("/api/system/email/test", { to });
+      setResult(data);
+      load();
+    } catch (err) {
+      setResult({ sent: false, error: err.response?.data?.message || "Could not run the test" });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      const { data } = await API.post("/api/system/email/retry");
+      toast.success(data.message);
+      load();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not retry");
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  if (hidden) return null;
+  if (!status) {
+    return <div className="flex justify-center rounded-xl border border-gray-200 bg-white py-8"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>;
+  }
+  const [stateLabel, stateTone] = EMAIL_STATE[status.state] || EMAIL_STATE.ok;
+  const problems = showAll ? status.problems : status.problems.slice(0, 3);
+
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <Mail className="mt-0.5 h-5 w-5 text-sky-600" />
+          <div>
+            <h2 className="text-base font-semibold text-gray-900 flex items-center gap-2">
+              Email delivery <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${stateTone}`}>{stateLabel}</span>
+            </h2>
+            <p className="text-sm text-gray-500">
+              Invitations, license keys, invoices and reminders are sent through Microsoft 365
+              {status.sender ? <> as <b className="font-medium text-gray-700">{status.senderName ? `${status.senderName} <${status.sender}>` : status.sender}</b></> : null}.
+              A failed email is retried for about 8 hours.
+            </p>
+          </div>
+        </div>
+        <Button variant="outline" size="sm" onClick={load}><RefreshCw /> Refresh</Button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3 text-center">
+        <div className="rounded-lg bg-gray-50 p-3"><div className="text-xl font-bold text-gray-900">{status.outbox.waiting}</div><div className="text-xs text-gray-500">Waiting to retry</div></div>
+        <div className="rounded-lg bg-gray-50 p-3"><div className={`text-xl font-bold ${status.outbox.failed ? "text-red-600" : "text-gray-900"}`}>{status.outbox.failed}</div><div className="text-xs text-gray-500">Gave up</div></div>
+        <div className="rounded-lg bg-gray-50 p-3"><div className="text-xl font-bold text-gray-900">{status.outbox.deliveredAfterRetry24h}</div><div className="text-xs text-gray-500">Sent on a retry (24 h)</div></div>
+      </div>
+
+      {(status.latestError || status.missing.length > 0) && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900 space-y-1">
+          <p className="flex items-start gap-2 font-medium"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {status.missing.length ? `Not set on the server: ${status.missing.join(", ")}` : "Latest error from Microsoft"}</p>
+          {status.latestError && <p className="break-words font-mono text-xs">{status.latestError}</p>}
+          {status.latestHint && <p><b>What to do:</b> {status.latestHint}</p>}
+        </div>
+      )}
+
+      <form onSubmit={test} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <label className="block flex-1 space-y-1 text-sm text-gray-700">
+          <span className="font-medium">Send a test email to</span>
+          <Input type="email" required value={to} onChange={(e) => setTo(e.target.value)} placeholder="you@example.com" />
+        </label>
+        <Button type="submit" disabled={testing}>{testing ? <Loader2 className="animate-spin" /> : <Send />} Send test email</Button>
+        {status.outbox.waiting > 0 && <Button type="button" variant="outline" disabled={retrying} onClick={retry}>{retrying ? <Loader2 className="animate-spin" /> : <RefreshCw />} Retry waiting emails now</Button>}
+      </form>
+      {result && (
+        result.sent ? (
+          <p className="flex items-start gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> Microsoft accepted it: sent to {result.to}. If it doesn&apos;t arrive within a few minutes, check the spam folder.</p>
+        ) : (
+          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900 space-y-1">
+            <p className="font-medium">The test email was not sent.</p>
+            <p className="break-words font-mono text-xs">{result.error}</p>
+            {result.hint && <p><b>What to do:</b> {result.hint}</p>}
+          </div>
+        )
+      )}
+
+      {status.problems.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-gray-900">Emails that didn&apos;t go out</h3>
+          <ul className="mt-2 divide-y divide-gray-100 rounded-lg border border-gray-100">
+            {problems.map((p) => (
+              <li key={p._id} className="px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full px-2 py-0.5 font-medium ${p.status === "failed" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"}`}>{p.status === "failed" ? "Gave up" : "Will retry"}</span>
+                  <span className="font-medium text-gray-900">{p.subject}</span>
+                  <span className="text-gray-500">to {p.to} · {p.attempts} attempt{p.attempts === 1 ? "" : "s"} · {new Date(p.createdAt).toLocaleString("en-IN")}</span>
+                </div>
+                {p.lastError && <p className="mt-1 break-words font-mono text-gray-600">{p.lastError}</p>}
+                {p.hint && <p className="mt-0.5 text-gray-700">{p.hint}</p>}
+              </li>
+            ))}
+          </ul>
+          {status.problems.length > 3 && (
+            <button type="button" className="mt-2 text-xs font-medium text-sky-700 hover:underline" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? "Show fewer" : `Show all ${status.problems.length}`}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * System settings → Allowed websites. A website on this list may call the Licentic API from a
@@ -128,13 +278,15 @@ export default function SettingsPage() {
       <PageHeader
         icon={Globe}
         title="System settings"
-        description="Websites that may call the Licentic API from a visitor's browser, for example a product's website showing a customer's license details. Changes apply immediately: no code change or restart."
+        description="Email delivery, and the websites that may call the Licentic API from a visitor's browser (for example a product's website showing a customer's license details). Changes apply immediately: no code change or restart."
         actions={
           <Button variant="outline" onClick={load} disabled={loading}>
             <RefreshCw className={loading ? "animate-spin" : ""} /> Refresh
           </Button>
         }
       />
+
+      <EmailHealth />
 
       {!loading && !data.canManage && (
         <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">

@@ -26,6 +26,7 @@ const MODULE_ROUTES = [
   ["/api/audit-logs", "settings"],
   ["/api/activity", "settings"],
   ["/api/cors-config", "settings"],
+  ["/api/system", "settings"],
   ["/api/webhooks", "settings"],
   ["/api/product", "products"],
   ["/api/licenseType", "products"],

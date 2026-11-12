@@ -261,6 +261,23 @@ A failed send is stored in `emailoutboxes` and retried after 1 min, 5 min, 30 mi
 then marked `failed`. Message bodies are deleted once delivered or failed (they can contain
 temporary passwords); finished entries expire after 7 days.
 
+**Emails not arriving?** Open **System Settings → Email delivery** (platform admin, or the default
+organization's owner). It shows whether the four settings are present, what is waiting or gave
+up, Microsoft's exact error for each, and what to do; **Send a test email** sends one right away
+and reports Microsoft's answer. Common causes:
+
+- `AADSTS7000215` / `invalid_client`: the Azure client secret expired. Create a new one, set
+  `MICROSOFT_CLIENT_SECRET`, restart.
+- `ErrorAccessDenied`: the app registration needs the **Mail.Send application** permission with
+  admin consent, and any Exchange application access policy must include the `EMAIL_FROM` mailbox.
+- `ErrorInvalidUser` / `MailboxNotEnabledForRESTAPI`: `EMAIL_FROM` must be a real Exchange Online
+  mailbox (licensed user or shared mailbox) in the same tenant.
+- Test says "sent" but nothing arrives: check spam, and add SPF/DKIM/DMARC for the sending domain.
+
+While email is down, nobody is blocked: when someone is added, the dashboard shows their
+invitation link to copy and send another way (WhatsApp, chat), and licenses can be allocated to
+them straight away.
+
 ### Payments needing attention
 
 Before a `payment.captured` or `refund.processed` webhook changes anything, the API fetches that

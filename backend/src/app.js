@@ -58,6 +58,7 @@ import walletRoutes from "./routes/wallet.routes.js";
 import { publicCors, getPublicPricing, getPricingWidget, getCheckoutPlan } from "./controllers/publicPricing.controller.js";
 import { submitPublicFeedback, getFeedbackWidget } from "./controllers/feedback.controller.js";
 import feedbackRoutes from "./routes/feedback.routes.js";
+import systemRoutes from "./routes/system.routes.js";
 
 const app = express();
 
@@ -183,6 +184,7 @@ app.use("/api/commissions", commissionRoutes); // partner commissions: rates, ea
 app.use("/api/stock-requests", stockRequestRoutes); // partners asking their upline for more licenses
 app.use("/api/wallet", walletRoutes); // partners' prepaid credit
 app.use("/api/feedback", feedbackRoutes); // what customers say about each product
+app.use("/api/system", systemRoutes); // platform settings: email delivery health and test
 app.use("/api", organizationRoutes); // /organization/me, /organizations, /api-keys, /audit-logs
 
 // ==========================================

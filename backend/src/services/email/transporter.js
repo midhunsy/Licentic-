@@ -70,6 +70,16 @@ const deliver = async ({ to, subject, html }) => {
 const BACKOFF_MS = [60e3, 5 * 60e3, 30 * 60e3, 2 * 3600e3, 6 * 3600e3];
 export const MAX_ATTEMPTS = BACKOFF_MS.length + 1;
 
+// Microsoft's error code with its message ("ErrorAccessDenied: Access is denied…"), for the outbox
+export const emailErrorText = (error) => {
+  const code = error?.code && error.code !== "Error" ? String(error.code) : error?.statusCode ? `HTTP ${error.statusCode}` : "";
+  const message = String(error?.message || error || "Unknown error");
+  return (code && !message.startsWith(code) ? `${code}: ${message}` : message).slice(0, 500);
+};
+
+// One delivery attempt with no queueing: System Settings' "Send a test email"
+export const deliverNow = (mail) => deliver(mail);
+
 const queueForRetry = async ({ to, subject, html }, error) => {
   try {
     await EmailOutbox.create({
@@ -77,7 +87,7 @@ const queueForRetry = async ({ to, subject, html }, error) => {
       subject,
       html,
       attempts: 1,
-      lastError: String(error?.message || error).slice(0, 500),
+      lastError: emailErrorText(error),
       nextAttemptAt: new Date(Date.now() + BACKOFF_MS[0]),
     });
     logger.warn('Email delivery failed, queued for retry', { to, subject });
@@ -130,7 +140,7 @@ export const processEmailOutbox = async ({ limit = 50 } = {}) => {
       );
       result.sent++;
     } catch (error) {
-      const lastError = String(error?.message || error).slice(0, 500);
+      const lastError = emailErrorText(error);
       if (item.attempts >= MAX_ATTEMPTS) {
         await EmailOutbox.updateOne(
           { _id: item._id },

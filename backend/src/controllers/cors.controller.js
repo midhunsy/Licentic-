@@ -3,7 +3,8 @@ import sendResponse from "../utils/ApiResponse.js";
 import catchAsync from "../utils/catchAsync.js";
 import CorsOrigin from "../models/corsOrigin.model.js";
 import { isLocalOrigin } from "../config/corsDefaults.js";
-import { getDefaultTenantId, withoutTenantScope } from "../utils/tenantPlugin.js";
+import { withoutTenantScope } from "../utils/tenantPlugin.js";
+import { isPlatformOperator, requirePlatformOperator } from "../utils/platformOperator.js";
 import { recordAudit } from "../services/audit.service.js";
 import {
   addCorsOrigin,
@@ -19,14 +20,9 @@ import {
  * admin, or the owner (and their staff with Settings) of the platform's own organization. Other
  * organizations' owners must not be able to open the API to a site of their choosing.
  */
-const canManage = (req) =>
-  req.user?.role === "admin" ||
-  (req.user?.role === "company" && String(req.user.tenantId || "") === String(getDefaultTenantId() || ""));
+const canManage = isPlatformOperator;
 
-export const requireCorsManager = (req, res, next) =>
-  canManage(req)
-    ? next()
-    : next(new ApiError(403, "Only the platform's administrators can change the allowed websites"));
+export const requireCorsManager = requirePlatformOperator("Only the platform's administrators can change the allowed websites");
 
 const cleanOrigin = (input) => {
   const origin = normalizeOrigin(input);
