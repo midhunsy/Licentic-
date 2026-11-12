@@ -44,7 +44,7 @@ const Pill = ({ children, bg, color, borderColor }) => (
 );
 
 const STAT_THEMES = [
-  { bg: "linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%)", icon: Activity,    key: "totalTransactions",    label: "Total Transactions"  },
+  { bg: "linear-gradient(135deg, var(--brand-500) 0%, var(--brand-700) 100%)", icon: Activity,    key: "totalTransactions",    label: "Total Transactions"  },
   { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: Package,      key: "totalUnitsTransferred", label: "Units Transferred"  },
   { bg: "linear-gradient(135deg, #7C3AED 0%, #9333EA 100%)", icon: ArrowUpRight, key: "uniqueSenders",        label: "Unique Senders"      },
   { bg: "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)", icon: Users,        key: "uniqueReceivers",      label: "Unique Receivers"    },
@@ -219,7 +219,7 @@ export default function TransactionHistory2() {
 
   if (loading) {
     return (
-      <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+      <div className="space-y-6" style={{ padding: 24 }}>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
           {[0,1,2,3].map((i) => (
             <div key={i} className="rounded-2xl animate-pulse" style={{ background: T.white, border: `1px solid ${T.border}`, boxShadow: T.shadow, padding: 24 }}>
@@ -235,7 +235,7 @@ export default function TransactionHistory2() {
 
   if (error) {
     return (
-      <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+      <div className="space-y-6" style={{ padding: 24 }}>
         <Card3D style={{ padding: 32 }}>
           <div className="text-center">
             <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4" style={{ background: "#FEF2F2", border: "1px solid #FECACA" }}>
@@ -254,7 +254,7 @@ export default function TransactionHistory2() {
   }
 
   return (
-    <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+    <div className="space-y-6" style={{ padding: 24 }}>
       <ActiveProductFilter />
 
       {/* Header */}
@@ -630,7 +630,7 @@ export default function TransactionHistory2() {
                               background: txn.from ? T.skyBg : T.offWhite,
                               color: txn.from ? T.blue : T.textLight,
                               fontSize: 12, fontWeight: 700,
-                              border: `1.5px solid ${txn.from ? T.blue + "50" : T.border}`,
+                              border: `1.5px solid ${txn.from ? `color-mix(in srgb, ${T.blue} 31%, transparent)` : T.border}`,
                             }}>
                               {getInitial(txn.from)}
                             </div>

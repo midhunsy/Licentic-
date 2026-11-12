@@ -45,7 +45,7 @@ function Stars({ value, size = "h-4 w-4" }) {
 
 function Tile({ label, value, hint }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-xs">
+    <div data-surface className="rounded-xl border border-gray-200 bg-white p-4 shadow-xs">
       <div className="text-xs font-medium text-gray-500">{label}</div>
       <div className="mt-1 text-2xl font-bold text-gray-900">{value}</div>
       {hint && <div className="mt-0.5 text-xs text-gray-500">{hint}</div>}
@@ -208,7 +208,7 @@ function Responses({ products }) {
 
       {summary?.total > 0 && (
         <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs">
+          <div data-surface className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs">
             <h2 className="text-sm font-semibold text-gray-900">Ratings</h2>
             <ul className="mt-3 space-y-1.5">
               {summary.ratings.map((r) => (
@@ -229,7 +229,7 @@ function Responses({ products }) {
               ))}
             </ul>
           </div>
-          <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs">
+          <div data-surface className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs">
             <h2 className="text-sm font-semibold text-gray-900">By product</h2>
             <table className="mt-2 w-full text-sm">
               <thead>
@@ -259,7 +259,7 @@ function Responses({ products }) {
         </div>
       )}
 
-      <div className="rounded-xl border border-gray-200 bg-white shadow-xs">
+      <div data-surface className="rounded-xl border border-gray-200 bg-white shadow-xs">
         <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 p-3">
           <SearchSelect
             aria-label="Product"
@@ -394,7 +394,7 @@ function Embed({ products }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_minmax(0,420px)]">
       <div className="space-y-5">
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs space-y-4">
+        <div data-surface className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs space-y-4">
           <div>
             <h2 className="text-base font-semibold text-gray-900">Add the form to a product&apos;s website</h2>
             <p className="text-sm text-gray-500">Paste this once into the website (before &lt;/body&gt;). Feedback sent with it appears under Responses, filed under the product. No API key is needed or exposed.</p>
@@ -436,7 +436,7 @@ function Embed({ products }) {
           </p>
         </div>
 
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs space-y-3">
+        <div data-surface className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs space-y-3">
           <div className="flex items-start gap-2">
             <Code2 className="mt-0.5 h-5 w-5 text-sky-600" />
             <div>

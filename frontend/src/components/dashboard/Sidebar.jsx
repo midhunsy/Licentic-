@@ -1,18 +1,20 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { MessageSquareText,
+import { Palette, MessageSquareText,
   Home, Key, Plus, Users, Settings, Menu, X, Building2,
   UserCog, User as UserIcon, LogOut, Network, Share2,
   History, Package, FileType, Clock, Headphones,
   KeyRound, ScrollText, ShieldCheck, UsersRound, Search, BarChart3, Handshake, Code2, LineChart, Globe2, IndianRupee, PackagePlus, Wallet,
 } from "lucide-react";
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "react-toastify";
 import API from "@/api/axiosInstance";
 import ProductSelector from "./ProductSelector";
-import { canSee, actsAsCompany, isStaff, staffCan } from "@/lib/access";
+import { canSee, actsAsCompany, isStaff, staffCan, effectiveRole } from "@/lib/access";
 import { usePreferences } from "@/context/PreferencesContext";
 import { SIDEBAR_THEMES } from "@/lib/theme";
+import CustomizePanel from "./home/CustomizePanel";
 
 // ── Role config ──────────────────────────────────────────────
 const roleGradients = {
@@ -80,6 +82,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
   const [partnerProgramCount, setPartnerProgramCount] = useState(0);
   const [stockCount,          setStockCount]          = useState(0);
   const [feedbackCount,       setFeedbackCount]       = useState(0);
+  const [customizing,         setCustomizing]         = useState(false);
   const [hoveredIndex,        setHoveredIndex]        = useState(null);
 
   const RoleIcon         = roleIcons[user.role]     || UserIcon;
@@ -306,9 +309,17 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
           </div>
         </nav>
 
-        {/* ── Sign Out ── */}
-        <div className="relative p-3 border-t border-white/[0.07]">
-          <div className="absolute inset-0 bg-gradient-to-t from-[#16406b]/40 to-transparent pointer-events-none" />
+        {/* ── Customize look (any page) + Sign Out ── */}
+        <div className="relative p-3 border-t border-white/[0.07] space-y-2">
+          <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
+          <button
+            type="button"
+            onClick={() => setCustomizing(true)}
+            className="relative w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-[13px] font-semibold text-white/80 bg-white/[0.06] border border-white/[0.10] hover:bg-white/[0.12] hover:text-white transition-all duration-200"
+          >
+            <Palette className="w-[17px] h-[17px] flex-shrink-0" />
+            Customize look
+          </button>
           <button
             onClick={handleLogout}
             className="
@@ -325,8 +336,11 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
           </button>
         </div>
 
+        {/* On <body>: the sidebar's slide transform would otherwise trap the fixed panel inside it */}
+        {createPortal(<CustomizePanel open={customizing} onClose={() => setCustomizing(false)} role={effectiveRole(user)} />, document.body)}
+
         {/* Bottom accent line */}
-        <div className="h-[3px] bg-gradient-to-r from-[#1B3A5C] via-sky-400 to-cyan-400 opacity-70" />
+        <div className="h-[3px] bg-gradient-to-r from-sky-800 via-sky-400 to-sky-200 opacity-70" />
       </div>
     </>
   );

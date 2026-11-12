@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { toast } from "react-toastify";
 import API from "@/api/axiosInstance";
 import { useAuth } from "./AuthContext";
-import { DEFAULT_PREFS, FONT_SIZES, resizeImage } from "@/lib/theme";
+import { DEFAULT_PREFS, FONT_SIZES, RADIUS_VALUES, contrastText, paletteColors, resizeImage } from "@/lib/theme";
 
 const PreferencesContext = createContext({ prefs: DEFAULT_PREFS, update: () => {}, reset: () => {}, loaded: false });
 
@@ -48,6 +48,29 @@ export const PreferencesProvider = ({ children }) => {
     if (!usesUpload || uploadedBackground) return;
     API.get("/api/user/me/background").then(({ data }) => setUploadedBackground(data.dataUrl || null)).catch(() => {});
   }, [usesUpload, uploadedBackground]);
+
+  // The theme applies to the whole app, dialogs and menus included (they render outside the
+  // layout): colour and its shades, corner radius, chart colours, card style and density
+  useEffect(() => {
+    const root = document.documentElement;
+    const accent = /^#[0-9a-f]{6}$/i.test(prefs.accent || "") ? prefs.accent : DEFAULT_PREFS.accent;
+    const vars = {
+      "--brand": accent,
+      "--brand-contrast": contrastText(accent),
+      "--radius": RADIUS_VALUES[prefs.radius] || RADIUS_VALUES.rounded,
+    };
+    paletteColors(prefs.chartPalette, accent).forEach((c, i) => {
+      vars[`--chart-${i + 1}`] = c;
+    });
+    for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+    root.dataset.density = prefs.density || "comfortable";
+    root.dataset.cardStyle = prefs.cardStyle || "elevated";
+    return () => {
+      for (const k of Object.keys(vars)) root.style.removeProperty(k);
+      delete root.dataset.density;
+      delete root.dataset.cardStyle;
+    };
+  }, [prefs.accent, prefs.radius, prefs.chartPalette, prefs.density, prefs.cardStyle]);
 
   // Text size applies to the whole app while the dashboard is open
   useEffect(() => {

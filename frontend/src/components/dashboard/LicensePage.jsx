@@ -209,11 +209,11 @@ const FeatureDialog = ({ featureDialog, setFeatureDialog, getFeatureDisplayName,
         {/* ────── HERO HEADER ────── */}
         <div
           className="relative overflow-hidden"
-          style={{ background: `linear-gradient(145deg, #0F2A44 0%, #1B3A5C 45%, #1e4976 100%)` }}
+          style={{ background: `linear-gradient(145deg, var(--brand-950) 0%, var(--brand-800) 45%, var(--brand-700) 100%)` }}
         >
           {/* decorative bg circles */}
-          <div style={{ position:"absolute", top:-40, right:-40, width:160, height:160, borderRadius:"50%", background:`radial-gradient(circle, ${T.cyan}22, transparent 70%)` }} />
-          <div style={{ position:"absolute", bottom:-30, left:-20, width:120, height:120, borderRadius:"50%", background:`radial-gradient(circle, ${T.blue}22, transparent 70%)` }} />
+          <div style={{ position:"absolute", top:-40, right:-40, width:160, height:160, borderRadius:"50%", background:`radial-gradient(circle, color-mix(in srgb, ${T.cyan} 13%, transparent), transparent 70%)` }} />
+          <div style={{ position:"absolute", bottom:-30, left:-20, width:120, height:120, borderRadius:"50%", background:`radial-gradient(circle, color-mix(in srgb, ${T.blue} 13%, transparent), transparent 70%)` }} />
           <div style={{ position:"absolute", top:"30%", left:"40%", width:80, height:80, borderRadius:"50%", background:`radial-gradient(circle, ${accent}18, transparent 70%)` }} />
 
           <div className="relative px-6 pt-5 pb-2">
@@ -820,7 +820,7 @@ const handleDismissWarning = async (licenseId) => {
   // ============================================================
   if (!userRole || loading) {
     return (
-      <div className="space-y-6" style={{ background: T.offWhite, minHeight: "100vh", padding: "1.5rem" }}>
+      <div className="space-y-6" style={{ padding: "1.5rem" }}>
         <ActiveProductFilter />
         <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           {[1,2,3,4,5].map((i) => (

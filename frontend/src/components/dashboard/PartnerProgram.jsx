@@ -44,7 +44,7 @@ const Pill = ({ children, bg, color, borderColor, icon: Icon }) => (
 
 // Stat card themes
 const STAT_THEMES = [
-  { bg: "linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%)", icon: Users,        key: "total",    label: "Total"    },
+  { bg: "linear-gradient(135deg, var(--brand-500) 0%, var(--brand-700) 100%)", icon: Users,        key: "total",    label: "Total"    },
   { bg: "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)", icon: Clock,        key: "pending",  label: "Pending"  },
   { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: CheckCircle2, key: "accepted", label: "Accepted" },
   { bg: "linear-gradient(135deg, #EF4444 0%, #DC2626 100%)", icon: XCircle,      key: "rejected", label: "Rejected" },
@@ -220,7 +220,7 @@ export default function PartnerProgram() {
   // ── Loading skeleton ─────────────────────────────────────
   if (loading) {
     return (
-      <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+      <div className="space-y-6" style={{ padding: 24 }}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {[0,1,2,3].map((i) => (
             <div key={i} className="rounded-2xl animate-pulse" style={{ background: T.white, border: `1px solid ${T.border}`, boxShadow: T.shadow, padding: 24 }}>
@@ -239,7 +239,7 @@ export default function PartnerProgram() {
   }
 
   return (
-    <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+    <div className="space-y-6" style={{ padding: 24 }}>
       <ActiveProductFilter />
 
       {/* ── Header banner ── */}

@@ -15,32 +15,11 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useAlerts } from "@/lib/useAlerts";
+import { T } from "../dashboard/theme";
 
 // ============================================================
 // THEME
 // ============================================================
-const T = {
-  navy:       "#1B3A5C",
-  navyLight:  "#234B73",
-  blue:       "#0EA5E9",
-  skyBg:      "#E8F4FA",
-  white:      "#FFFFFF",
-  offWhite:   "#F0F7FB",
-  textDark:   "#0F2A44",
-  textMid:    "#4B6A8A",
-  textLight:  "#8BAAC4",
-  border:     "#D0E3F0",
-  green:      "#10b981",
-  greenSoft:  "#D1FAE5",
-  red:        "#EF4444",
-  redSoft:    "#FEE2E2",
-  amber:      "#F59E0B",
-  amberSoft:  "#FEF3C7",
-  purple:     "#8B5CF6",
-  purpleSoft: "#EDE9FE",
-  orange:     "#F97316",
-  orangeSoft: "#FFEDD5",
-};
 
 // ── helpers ──────────────────────────────────────────────────
 function timeAgo(dateStr) {

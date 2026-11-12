@@ -1,13 +1,17 @@
-/** Shared dashboard palette (see kit.jsx). */
+/**
+ * Shared dashboard palette (see kit.jsx). The brand entries are CSS variables that follow the
+ * theme colour chosen in Customize; to make a lighter tint of one, use
+ * `color-mix(in srgb, ${T.blue} 12%, transparent)` (hex alpha suffixes don't work on variables).
+ */
 // Same keys the older screens use, mapped onto the newer screens' palette (Tailwind gray / sky)
 export const T = {
-  navy: "#0369A1", // sky-700: primary buttons, icon tiles, accents
-  navyLight: "#0284C7", // sky-600
-  blue: "#0284C7",
-  blueDark: "#0369A1",
-  cyan: "#38BDF8",
-  cyanSoft: "#BAE6FD",
-  skyBg: "#F0F9FF",
+  navy: "var(--brand-700)", // the theme colour (Customize), darker: primary buttons, icon tiles
+  navyLight: "var(--brand-600)",
+  blue: "var(--brand-600)",
+  blueDark: "var(--brand-700)",
+  cyan: "var(--brand-400)",
+  cyanSoft: "var(--brand-200)",
+  skyBg: "var(--brand-50)",
   white: "#FFFFFF",
   offWhite: "#F9FAFB",
   textDark: "#111827",

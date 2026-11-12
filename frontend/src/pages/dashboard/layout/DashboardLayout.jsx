@@ -2,7 +2,7 @@ import { Outlet } from "react-router-dom";
 import DashboardSidebar, { MobileHeader } from "../../../components/dashboard/Sidebar";
 import { useState } from "react";
 import { PreferencesProvider, usePreferences } from "@/context/PreferencesContext";
-import { backgroundStyle, RADIUS_VALUES } from "@/lib/theme";
+import { backgroundStyle } from "@/lib/theme";
 
 const PADDING = { compact: "p-3 lg:p-4", comfortable: "p-4 lg:p-6", spacious: "p-5 lg:p-8" };
 
@@ -12,12 +12,9 @@ function Shell() {
   const blur = prefs.background?.type !== "preset" ? prefs.background?.blur || 0 : 0;
 
   return (
-    <div
-      className="flex min-h-screen relative isolate"
-      style={{ "--accent": prefs.accent, "--radius": RADIUS_VALUES[prefs.radius] || RADIUS_VALUES.rounded }}
-      data-density={prefs.density}
-      data-card-style={prefs.cardStyle}
-    >
+    // Colours, radius, card style and density are set on <html> (PreferencesContext), so pages,
+    // dialogs and menus all follow them
+    <div className="flex min-h-screen relative isolate">
       {/* Page background on its own layer, so a photo can be blurred without blurring the content */}
       <div aria-hidden className="fixed inset-0 -z-10" style={{ ...backgroundStyle(prefs.background, uploadedBackground), filter: blur ? `blur(${blur}px)` : undefined, transform: blur ? "scale(1.05)" : undefined }} />
 

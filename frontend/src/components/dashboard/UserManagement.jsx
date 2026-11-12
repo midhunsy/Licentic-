@@ -34,7 +34,7 @@ const Pill = ({ children, bg, color, borderColor, icon: Icon }) => (
 // Stat card themes
 // Each stat card filters the list by its role
 const STAT_THEMES = [
-  { bg: "linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%)", icon: Users,      label: "Total Users",      role: "all" },
+  { bg: "linear-gradient(135deg, var(--brand-500) 0%, var(--brand-700) 100%)", icon: Users,      label: "Total Users",      role: "all" },
   { bg: "linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%)", icon: Users,      label: "Distributors",     role: "distributor" },
   { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: UserCheck,  label: "Channel Partners", role: "channel_partner" },
   { bg: "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)", icon: Users,      label: "Customers",        role: "customer" },
@@ -383,7 +383,7 @@ const UserManagement = () => {
   // Loading skeleton
   if (loading) {
     return (
-      <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+      <div className="space-y-6" style={{ padding: 24 }}>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {[0, 1, 2].map((i) => (
             <div
@@ -413,7 +413,7 @@ const UserManagement = () => {
   }
 
   return (
-    <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+    <div className="space-y-6" style={{ padding: 24 }}>
       <ActiveProductFilter />
 
       {/* Header banner */}

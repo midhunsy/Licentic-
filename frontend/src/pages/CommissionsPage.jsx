@@ -435,7 +435,7 @@ export default function CommissionsPage() {
                       <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                       <YAxis tick={{ fontSize: 11 }} width={60} tickFormatter={(v) => money(v, true)} />
                       <Tooltip formatter={(v, name) => [money(v), name === "earned" ? "Earned" : "Refunded"]} />
-                      <Bar dataKey="earned" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="earned" fill="var(--chart-1)" radius={[4, 4, 0, 0]} />
                       <Bar dataKey="refunds" fill="#f87171" radius={[0, 0, 4, 4]} />
                     </BarChart>
                   </ResponsiveContainer>

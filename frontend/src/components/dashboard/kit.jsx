@@ -5,14 +5,14 @@
  * instead of each carrying its own copy, so every screen reads as one product.
  */
 
-import { T } from "./theme";
-
 // A white card with a light border; clickable ones lift their shadow slightly on hover
+// (data-surface: its background, border and shadow follow the card style chosen in Customize)
 export const Card3D = ({ children, className = "", style = {}, onClick }) => (
   <div
+    data-surface
     onClick={onClick}
-    className={`relative rounded-xl border bg-white transition-shadow ${onClick ? "cursor-pointer hover:shadow-md" : ""} ${className}`}
-    style={{ borderColor: T.border, boxShadow: T.shadow, ...style }}
+    className={`relative rounded-xl border transition-shadow ${onClick ? "cursor-pointer hover:shadow-md" : ""} ${className}`}
+    style={style}
   >
     {children}
   </div>

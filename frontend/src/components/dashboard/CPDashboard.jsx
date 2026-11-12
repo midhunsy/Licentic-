@@ -6,28 +6,11 @@ import {
   FileText, BarChart3, Award
 } from "lucide-react";
 import API from "@/api/axiosInstance";
+import { T } from "./theme";
 
 // ============================================================
 // THEME PALETTE (matching company dashboard)
 // ============================================================
-const T = {
-  navy:      "#1B3A5C",
-  navyLight: "#234B73",
-  blue:      "#0EA5E9",
-  blueDark:  "#0284C7",
-  cyan:      "#22D3EE",
-  cyanSoft:  "#A5F3FC",
-  skyBg:     "#E8F4FA",
-  white:     "#FFFFFF",
-  offWhite:  "#F0F7FB",
-  textDark:  "#0F2A44",
-  textMid:   "#4B6A8A",
-  textLight: "#8BAAC4",
-  border:    "#D0E3F0",
-  shadow:    "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:  "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowHover: "0 18px 50px -8px rgba(27,58,92,0.28), 0 2px 0 0 rgba(255,255,255,0.35) inset",
-};
 
 // ============================================================
 // EXPORT MENU (themed)
@@ -271,13 +254,13 @@ const PieChartCustom = ({ allocated, remaining }) => {
 
           <defs>
             <linearGradient id="blueGradient" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#3b82f6" />
-              <stop offset="100%" stopColor="#1d4ed8" />
+              <stop offset="0%" stopColor="var(--chart-1)" />
+              <stop offset="100%" stopColor="var(--chart-1)" />
             </linearGradient>
 
             <linearGradient id="greenGradient" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#10b981" />
-              <stop offset="100%" stopColor="#059669" />
+              <stop offset="0%" stopColor="var(--chart-2)" />
+              <stop offset="100%" stopColor="var(--chart-2)" />
             </linearGradient>
           </defs>
         </svg>
@@ -353,12 +336,12 @@ const TrendLineChart = ({ data }) => {
         <svg width={chartWidth} height={chartHeight} className="mx-auto">
           <defs>
             <linearGradient id="lineGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.8"/>
-              <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0.8"/>
+              <stop offset="0%" stopColor="var(--chart-1)" stopOpacity="0.8"/>
+              <stop offset="100%" stopColor="var(--chart-1)" stopOpacity="0.8"/>
             </linearGradient>
             <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.3"/>
-              <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.05"/>
+              <stop offset="0%" stopColor="var(--chart-1)" stopOpacity="0.3"/>
+              <stop offset="100%" stopColor="var(--chart-1)" stopOpacity="0.05"/>
             </linearGradient>
             <filter id="glow">
               <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
@@ -402,7 +385,7 @@ const TrendLineChart = ({ data }) => {
               y1={padding.top}
               x2={hoveredPoint.x}
               y2={chartHeight - padding.bottom}
-              stroke="#3b82f6"
+              stroke="var(--chart-1)"
               strokeWidth="1"
               strokeDasharray="5,5"
               opacity="0.5"
@@ -440,7 +423,7 @@ const TrendLineChart = ({ data }) => {
                     cx={p.x}
                     cy={p.y}
                     r="12"
-                    fill="#3b82f6"
+                    fill="var(--chart-1)"
                     opacity="0.3"
                     className="animate-ping"
                   />
@@ -657,7 +640,7 @@ const ProductDetailModal = ({ product, onClose, licenses }) => {
                     </div>
 
                     {/* Progress Bar */}
-                    <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: `${T.blue}15` }}>
+                    <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 8%, transparent)` }}>
                       <div 
                         className="h-full rounded-full transition-all duration-500"
                         style={{ 
@@ -891,7 +874,7 @@ export default function ChannelPartnerDashboard({ user }) {
   // ========== LOADING STATE ==========
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-8" style={{ background: T.offWhite }}>
+      <div className="flex min-h-[60vh] items-center justify-center p-8">
         <div className="text-center">
           <div className="relative mx-auto h-16 w-16">
             <div className="absolute inset-0 animate-spin rounded-full border-4 border-transparent" style={{ borderTopColor: T.blue, borderRightColor: T.cyan }} />
@@ -905,7 +888,7 @@ export default function ChannelPartnerDashboard({ user }) {
 
   if (!stats) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-8" style={{ background: T.offWhite }}>
+      <div className="flex min-h-[60vh] items-center justify-center p-8">
         <Card3D className="max-w-md text-center">
           <div className="p-12">
             <Package className="mx-auto mb-4 h-14 w-14" style={{ color: T.textLight }} />
@@ -917,7 +900,7 @@ export default function ChannelPartnerDashboard({ user }) {
   }
 
   return (
-    <div className="min-h-screen p-6 lg:p-8" style={{ background: T.offWhite }}>
+    <div className="p-4 sm:p-6">
       {/* ====== HEADER ====== */}
       <div className="mb-8 rounded-2xl relative" style={{ background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 60%, ${T.blue} 100%)`, boxShadow: T.shadowLg, zIndex: 1 }}>
         <div className="flex flex-col gap-4 p-6 md:flex-row md:items-center md:justify-between">
@@ -1152,7 +1135,7 @@ export default function ChannelPartnerDashboard({ user }) {
                         <span style={{ color: T.textMid }}>Total: {product.totalUnits}</span>
                       </div>
                       
-                      <div className="h-2.5 w-full overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                         <div 
                           className="h-full rounded-full transition-all duration-500"
                           style={{ 
@@ -1286,7 +1269,7 @@ export default function ChannelPartnerDashboard({ user }) {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
-                        <div className="flex-1 rounded-full h-2 max-w-[100px]" style={{ background: `${T.blue}20` }}>
+                        <div className="flex-1 rounded-full h-2 max-w-[100px]" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                           <div
                             className="h-2 rounded-full transition-all"
                             style={{

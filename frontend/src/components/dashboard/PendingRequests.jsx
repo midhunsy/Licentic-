@@ -59,10 +59,10 @@ const Pill = ({ children, bg, color, borderColor, icon: Icon }) => (
 
 // Stat card colors
 const STAT_THEMES = [
-  { bg: "linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%)", icon: Clock,      label: "Total Requests" }, 
+  { bg: "linear-gradient(135deg, var(--brand-500) 0%, var(--brand-700) 100%)", icon: Clock,      label: "Total Requests" }, 
   { bg: "linear-gradient(135deg, #EF4444 0%, #DC2626 100%)", icon: Ban,        label: "Suspension" },
   { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: RotateCcw,  label: "Reactivation" },
-  { bg: "linear-gradient(135deg, #1B3A5C 0%, #234B73 100%)", icon: User,       label: "Distributors" },
+  { bg: "linear-gradient(135deg, var(--brand-800) 0%, var(--brand-600) 100%)", icon: User,       label: "Distributors" },
   { bg: "linear-gradient(135deg, #22D3EE 0%, #06B6D4 100%)", icon: User,       label: "Channel Partners" },
 ];
 
@@ -242,7 +242,7 @@ export default function PendingRequests() {
   // ── Loading skeleton ──
   if (loading) {
     return (
-      <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+      <div className="space-y-6" style={{ padding: 24 }}>
         <div className="grid grid-cols-1 md:grid-cols-5 gap-5">
           {[0, 1, 2, 3, 4].map((i) => (
             <div
@@ -272,7 +272,7 @@ export default function PendingRequests() {
   }
 
   return (
-    <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+    <div className="space-y-6" style={{ padding: 24 }}>
       <ActiveProductFilter />
 
       {/* ── Header banner ── */}

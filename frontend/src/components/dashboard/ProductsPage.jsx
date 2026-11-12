@@ -204,7 +204,7 @@ export default function ProductPage() {
   // ============================================================
   if (loading) {
     return (
-      <div className="space-y-6 p-8" style={{ background: T.offWhite, minHeight: "100vh" }}>
+      <div className="space-y-6 p-4 sm:p-6">
         {/* Header Skeleton */}
         <div className="flex items-center justify-between">
           <div className="space-y-2">
@@ -249,7 +249,7 @@ export default function ProductPage() {
   // RENDER
   // ============================================================
   return (
-    <div className="space-y-6 p-8" style={{ background: T.offWhite, minHeight: "100vh" }}>
+    <div className="space-y-6 p-4 sm:p-6">
       {/* ---- HEADER ---- */}
       <div>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

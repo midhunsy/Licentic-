@@ -752,7 +752,7 @@ const handleAlertNavigate = () => {
   // ============================================================
   if (loading) {
     return (
-      <div className="space-y-6" style={{ background: T.offWhite, minHeight: "100vh", padding: "1.5rem" }}>
+      <div className="space-y-6" style={{ padding: "1.5rem" }}>
         <FlatCard className="p-12">
           <div className="flex flex-col items-center justify-center">
             <div className="w-16 h-16 rounded-full flex items-center justify-center mb-4" style={{ background: T.skyBg }}>
@@ -770,7 +770,7 @@ const handleAlertNavigate = () => {
   // ============================================================
   if (error) {
     return (
-      <div className="space-y-6" style={{ background: T.offWhite, minHeight: "100vh", padding: "1.5rem" }}>
+      <div className="space-y-6" style={{ padding: "1.5rem" }}>
         <FlatCard className="p-12">
           <div className="flex flex-col items-center justify-center">
             <div className="w-16 h-16 rounded-full flex items-center justify-center mb-4" style={{ background: T.redSoft }}>
@@ -794,7 +794,7 @@ const handleAlertNavigate = () => {
   // MAIN RENDER
   // ============================================================
   return (
-    <div className="space-y-6" style={{ background: T.offWhite, minHeight: "100vh", padding: "1.5rem" }}>
+    <div className="space-y-6" style={{ padding: "1.5rem" }}>
       <ActiveProductFilter />
 
       {/* ── Header ── */}

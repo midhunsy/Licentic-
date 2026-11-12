@@ -126,8 +126,8 @@ export default function ReportsPage() {
                     <YAxis tick={{ fontSize: 12 }} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
                     <Tooltip formatter={(v) => inr(v)} />
                     <Legend />
-                    <Bar dataKey="net" name="Net" fill="#2563EB" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="refunded" name="Refunded" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="net" name="Net" fill="var(--chart-1)" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="refunded" name="Refunded" fill="var(--chart-2)" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}

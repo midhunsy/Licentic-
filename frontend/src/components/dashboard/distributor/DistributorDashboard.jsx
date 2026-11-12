@@ -41,29 +41,12 @@ import {
 import API from "@/api/axiosInstance";
 import jsPDF from 'jspdf';
 import domtoimage from 'dom-to-image-more';
+import { T } from "../theme";
 
 
 // ============================================================
 // THEME PALETTE (matching Company Dashboard)
 // ============================================================
-const T = {
-  navy:      "#1B3A5C",
-  navyLight: "#234B73",
-  blue:      "#0EA5E9",
-  blueDark:  "#0284C7",
-  cyan:      "#22D3EE",
-  cyanSoft:  "#A5F3FC",
-  skyBg:     "#E8F4FA",
-  white:     "#FFFFFF",
-  offWhite:  "#F0F7FB",
-  textDark:  "#0F2A44",
-  textMid:   "#4B6A8A",
-  textLight: "#8BAAC4",
-  border:    "#D0E3F0",
-  shadow:    "0 8px 32px -8px rgba(27,58,92,0.18), 0 2px 0 0 rgba(255,255,255,0.25) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowLg:  "0 14px 40px -8px rgba(27,58,92,0.22), 0 2px 0 0 rgba(255,255,255,0.30) inset, 0 -1px 0 0 rgba(0,0,0,0.04) inset",
-  shadowHover: "0 18px 50px -8px rgba(27,58,92,0.28), 0 2px 0 0 rgba(255,255,255,0.35) inset",
-};
 
 // ============================================================
 // DATE RANGE PICKER (matching CompanyOverview)
@@ -294,7 +277,7 @@ const CustomPieChart = ({ allocated, remaining }) => {
   ];
 
   const total = allocated + remaining;
-  const COLORS = [T.blue, '#22c55e'];
+  const COLORS = ["var(--chart-1)", "var(--chart-2)"];
 
   return (
     <div className="flex flex-col items-center">
@@ -501,7 +484,7 @@ const ProductLicensesCard = ({ products }) => {
                     <span>Allocated: <span className="font-semibold">{product.allocated}</span></span>
                     <span>Total: <span className="font-semibold">{product.total}</span></span>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+                  <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                     <div 
                       className="h-2 rounded-full transition-all duration-700"
                       style={{ 
@@ -615,7 +598,7 @@ const ProductLicensesCard = ({ products }) => {
                         <span>Allocated: <span className="font-semibold">{product.allocated}</span></span>
                         <span>Total: <span className="font-semibold">{product.totalUnits}</span></span>
                       </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+                      <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                         <div 
                           className="h-2 rounded-full transition-all duration-700"
                           style={{ 
@@ -739,7 +722,7 @@ const ProductLicensesCard = ({ products }) => {
 
                     {/* Progress Bar */}
                     <div className="mb-2">
-                      <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+                      <div className="h-2 w-full overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                         <div 
                           className="h-2 rounded-full transition-all duration-700"
                           style={{ 
@@ -868,7 +851,7 @@ const PartnerCustomerModal = ({ partner, customers, onClose, onExport }) => {
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4">
-                      <span className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: `${T.blue}15`, color: T.blue, border: `1px solid ${T.blue}30` }}>
+                      <span className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: `color-mix(in srgb, ${T.blue} 8%, transparent)`, color: T.blue, border: `1px solid color-mix(in srgb, ${T.blue} 19%, transparent)` }}>
                         {row.productName}
                       </span>
                     </td>
@@ -1084,7 +1067,7 @@ const generatePDF = async () => {
     const loadingToast = document.createElement('div');
     loadingToast.id = 'pdf-loading-toast';
     loadingToast.innerHTML = `
-      <div style="position: fixed; top: 20px; right: 20px; background: #1B3A5C; color: white; padding: 16px 24px; border-radius: 12px; z-index: 9999; box-shadow: 0 8px 32px rgba(0,0,0,0.3); font-family: system-ui;">
+      <div style="position: fixed; top: 20px; right: 20px; background: var(--brand-700); color: var(--brand-contrast); padding: 16px 24px; border-radius: 12px; z-index: 9999; box-shadow: 0 8px 32px rgba(0,0,0,0.3); font-family: system-ui;">
         <div style="display: flex; align-items: center; gap: 12px;">
           <div style="width: 20px; height: 20px; border: 3px solid rgba(255,255,255,0.3); border-top-color: white; border-radius: 50%; animation: spin 1s linear infinite;"></div>
           <span style="font-weight: 600;">Generating PDF...</span>
@@ -1334,7 +1317,7 @@ const generatePDF = async () => {
   // ============================================================
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-8" style={{ background: T.offWhite }}>
+      <div className="flex min-h-[60vh] items-center justify-center p-8">
         <div className="text-center">
           <div className="relative mx-auto h-16 w-16">
             <div className="absolute inset-0 animate-spin rounded-full border-4 border-transparent" style={{ borderTopColor: T.blue, borderRightColor: T.cyan }} />
@@ -1349,7 +1332,7 @@ const generatePDF = async () => {
   const utilizationRate = stats.totalAllocated > 0 ? (stats.totalAllocated / (stats.totalAllocated + stats.licenseBalance)) * 100 : 0;
 
   return (
-      <div className="min-h-screen p-6 lg:p-8" style={{ background: T.offWhite }} data-dashboard-container>
+      <div className="p-4 sm:p-6" data-dashboard-container>
       {/* ====== HEADER ====== */}
       <div className="mb-8 rounded-2xl relative" style={{ 
         background: `linear-gradient(135deg, ${T.navy} 0%, ${T.navyLight} 60%, ${T.blue} 100%)`, 
@@ -1594,7 +1577,7 @@ const generatePDF = async () => {
                       type="monotone" 
                       dataKey="newAllocations" 
                       name="Total Allocations"
-                      stroke="#10b981" 
+                      stroke="var(--chart-2)" 
                       strokeWidth={3}
                       dot={{ fill: '#10b981', r: 5, strokeWidth: 2, stroke: '#fff' }}
                     />
@@ -1645,7 +1628,7 @@ const generatePDF = async () => {
               <Area 
                 type="monotone" 
                 dataKey="utilization" 
-                stroke="#10b981" 
+                stroke="var(--chart-2)" 
                 strokeWidth={3}
                 fill="url(#colorUtilization)"
               />
@@ -1745,7 +1728,7 @@ const generatePDF = async () => {
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-6 py-4">
-                        <span className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: `${T.blue}15`, color: T.blue, border: `1px solid ${T.blue}30` }}>
+                        <span className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: `color-mix(in srgb, ${T.blue} 8%, transparent)`, color: T.blue, border: `1px solid color-mix(in srgb, ${T.blue} 19%, transparent)` }}>
                           Channel Partner
                         </span>
                       </td>
@@ -1772,7 +1755,7 @@ const generatePDF = async () => {
                       <td className="whitespace-nowrap px-6 py-4">
                         <div className="flex flex-col gap-2">
                           <div className="flex items-center gap-3">
-                            <div className="h-2.5 w-24 overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+                            <div className="h-2.5 w-24 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                               <div 
                                 className={`h-2.5 rounded-full transition-all duration-500`}
                                 style={{ 
@@ -1865,7 +1848,7 @@ const generatePDF = async () => {
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4">
-                      <span className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: `${T.blue}15`, color: T.blue, border: `1px solid ${T.blue}30` }}>
+                      <span className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ background: `color-mix(in srgb, ${T.blue} 8%, transparent)`, color: T.blue, border: `1px solid color-mix(in srgb, ${T.blue} 19%, transparent)` }}>
                         {row.productName}
                       </span>
                     </td>

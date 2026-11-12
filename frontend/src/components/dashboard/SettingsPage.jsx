@@ -105,7 +105,7 @@ function EmailHealth() {
   const problems = showAll ? status.problems : status.problems.slice(0, 3);
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs space-y-4">
+    <div data-surface className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <Mail className="mt-0.5 h-5 w-5 text-sky-600" />
@@ -296,7 +296,7 @@ export default function SettingsPage() {
       )}
 
       {data.canManage && (
-        <form onSubmit={add} className="rounded-xl border border-gray-200 bg-white p-5 space-y-4 shadow-xs">
+        <form data-surface onSubmit={add} className="rounded-xl border border-gray-200 bg-white p-5 space-y-4 shadow-xs">
           <div>
             <h2 className="text-base font-semibold text-gray-900">Allow a website</h2>
             <p className="text-sm text-gray-500">Paste the site&apos;s address; only the part a browser checks is kept.</p>
@@ -330,7 +330,7 @@ export default function SettingsPage() {
         </form>
       )}
 
-      <div className="rounded-xl border border-gray-200 bg-white shadow-xs">
+      <div data-surface className="rounded-xl border border-gray-200 bg-white shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-gray-900">Allowed websites ({data.origins.filter((o) => o.enabled).length} on)</h2>

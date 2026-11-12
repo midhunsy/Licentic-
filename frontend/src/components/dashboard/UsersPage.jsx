@@ -134,7 +134,7 @@ export default function Settings() {
 
   // ────────────────────────────────────────────────────────
   return (
-    <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+    <div className="space-y-6" style={{ padding: 24 }}>
 
       {/* ── Header banner ── */}
       <div>

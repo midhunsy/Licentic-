@@ -303,7 +303,7 @@ const filteredLicenses = effectiveFilterProductId && effectiveFilterProductId !=
   // RENDER
   // ----------------------------------------------------
   return (
-    <div className="space-y-6" style={{ background: T.offWhite, minHeight: "100vh", padding: "1.5rem" }}>
+    <div className="space-y-6" style={{ padding: "1.5rem" }}>
       <ActiveProductFilter />
       
       {/* ---- Header ---- */}

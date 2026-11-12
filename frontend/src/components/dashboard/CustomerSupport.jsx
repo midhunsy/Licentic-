@@ -71,9 +71,9 @@ const Pill = ({ children, bg, color, borderColor, icon: Icon }) => (
 
 // Stat card themes
 const STAT_THEMES = [
-  { bg: "linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%)", icon: Mail,        label: "Total Leads" },
+  { bg: "linear-gradient(135deg, var(--brand-500) 0%, var(--brand-700) 100%)", icon: Mail,        label: "Total Leads" },
   { bg: "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)", icon: AlertCircle, label: "Open" },
-  { bg: "linear-gradient(135deg, #0EA5E9 0%, #0284C7 100%)", icon: Clock,       label: "In Progress" },
+  { bg: "linear-gradient(135deg, var(--brand-500) 0%, var(--brand-700) 100%)", icon: Clock,       label: "In Progress" },
   { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: CheckCircle, label: "Resolved" },
   { bg: "linear-gradient(135deg, #6B7280 0%, #4B5563 100%)", icon: XCircle,     label: "Closed" },
 ];
@@ -351,7 +351,7 @@ export default function CustomerSupport() {
   // Loading skeleton
   if (loading) {
     return (
-      <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+      <div className="space-y-6" style={{ padding: 24 }}>
         <div className="grid grid-cols-1 md:grid-cols-5 gap-5">
           {[0, 1, 2, 3, 4].map((i) => (
             <div
@@ -381,7 +381,7 @@ export default function CustomerSupport() {
   }
 
   return (
-    <div className="space-y-6" style={{ minHeight: "100vh", background: T.offWhite, padding: 24 }}>
+    <div className="space-y-6" style={{ padding: 24 }}>
       <ActiveProductFilter />
 
       {/* Header banner */}

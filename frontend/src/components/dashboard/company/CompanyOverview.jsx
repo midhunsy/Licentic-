@@ -22,7 +22,8 @@ import { Card3D } from "../kit";
 // THEME PALETTE (screenshot reference: navy/blue/cyan/white)
 // ============================================================
 
-const CHART_COLORS = [T.blue, "#10b981", T.cyan, "#f59e0b", T.navy];
+// The chart colours chosen in Customize
+const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
 // Shared 3D-lift card wrapper
 
@@ -373,7 +374,7 @@ const AllocationDrillDown = ({ allocationBreakdown, distributorDetails, channelP
                   <span style={{ color: T.textMid }}>Utilization</span>
                   <span className="font-bold" style={{ color: T.blue }}>{dist.utilizationPercent}%</span>
                 </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+                <div className="h-2.5 w-full overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                   <div className="h-full rounded-full transition-all duration-500" style={{ width: `${dist.utilizationPercent}%`, background: T.blue }} />
                 </div>
               </div>
@@ -693,7 +694,7 @@ const ProductAllocationTable = ({ products }) => {
                   <td className="whitespace-nowrap px-4 py-4 font-semibold" style={{ color: T.cyan }}>{product.availableUnits.toLocaleString()}</td>
                   <td className="whitespace-nowrap px-4 py-4">
                     <div className="flex items-center gap-3">
-                      <div className="h-2.5 w-32 overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+                      <div className="h-2.5 w-32 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                         <div
                           className="h-full rounded-full"
                           style={{
@@ -841,7 +842,7 @@ const DistributorDetailModal = ({ distributor, onClose, isChannelPartner }) => {
                         <Tooltip content={<CustomTooltip />} />
                         <Legend iconType="circle" />
                         <Bar dataKey="allocated" fill={T.blue} radius={[8, 8, 0, 0]} name="Allocated" />
-                        <Bar dataKey="used" fill="#10b981" radius={[8, 8, 0, 0]} name="Used" />
+                        <Bar dataKey="used" fill="var(--chart-2)" radius={[8, 8, 0, 0]} name="Used" />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -880,7 +881,7 @@ const DistributorDetailModal = ({ distributor, onClose, isChannelPartner }) => {
                                 <td className="whitespace-nowrap px-4 py-3 font-semibold" style={{ color: T.cyan }}>{available}</td>
                                 <td className="whitespace-nowrap px-4 py-3">
                                   <div className="flex items-center gap-2">
-                                    <div className="h-2 w-24 overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+                                    <div className="h-2 w-24 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                                       <div
                                         className="h-full rounded-full"
                                         style={{
@@ -931,7 +932,7 @@ const DistributorDetailModal = ({ distributor, onClose, isChannelPartner }) => {
                               <td className="whitespace-nowrap px-4 py-3 font-bold" style={{ color: "#10b981" }}>{customer.used}</td>
                               <td className="whitespace-nowrap px-4 py-3">
                                 <div className="flex items-center gap-2">
-                                  <div className="h-2 w-24 overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+                                  <div className="h-2 w-24 overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
                                     <div
                                       className="h-full rounded-full"
                                       style={{
@@ -1002,7 +1003,7 @@ const DistributorCard = ({ distributor, onClick, isChannelPartner }) => {
           <span>{distributor.customers} Customers</span>
         </div>
 
-        <div className="h-2.5 w-full overflow-hidden rounded-full" style={{ background: `${T.blue}20` }}>
+        <div className="h-2.5 w-full overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${T.blue} 13%, transparent)` }}>
           <div
             className="h-full rounded-full transition-all duration-500"
             style={{
@@ -1097,7 +1098,7 @@ export default function CompanyOverview() {
   // ---------- LOADING STATE ----------
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-8" style={{ background: T.offWhite }}>
+      <div className="flex min-h-[60vh] items-center justify-center p-8">
         <div className="text-center">
           <div className="relative mx-auto h-16 w-16">
             <div className="absolute inset-0 animate-spin rounded-full border-4 border-transparent" style={{ borderTopColor: T.blue, borderRightColor: T.cyan }} />
@@ -1111,7 +1112,7 @@ export default function CompanyOverview() {
 
   if (!dashboard) {
     return (
-      <div className="flex min-h-screen items-center justify-center p-8" style={{ background: T.offWhite }}>
+      <div className="flex min-h-[60vh] items-center justify-center p-8">
         <Card3D className="max-w-md text-center">
           <div className="p-12">
             <BarChart3 className="mx-auto mb-4 h-14 w-14" style={{ color: T.textLight }} />
@@ -1258,7 +1259,7 @@ export default function CompanyOverview() {
                   <Tooltip content={<CustomTooltip />} />
                   <Legend wrapperStyle={{ paddingTop: '20px' }} iconType="circle" />
                   <Bar dataKey="toDistributors" stackId="allocations" fill={T.blue} radius={[0, 0, 0, 0]} name="To Distributors" />
-                  <Bar dataKey="toChannelPartners" stackId="allocations" fill="#10b981" radius={[0, 0, 0, 0]} name="To Channel Partners" />
+                  <Bar dataKey="toChannelPartners" stackId="allocations" fill="var(--chart-2)" radius={[0, 0, 0, 0]} name="To Channel Partners" />
                   <Bar dataKey="toCustomers" stackId="allocations" fill={T.navy} radius={[8, 8, 0, 0]} name="To Customers" />
                   <Line type="monotone" dataKey="newAllocations" stroke={T.cyan} strokeWidth={3} dot={{ fill: T.cyan, r: 5, stroke: T.white, strokeWidth: 2 }} name="Total New Allocations" />
                 </ComposedChart>
@@ -1283,7 +1284,7 @@ export default function CompanyOverview() {
                   <Tooltip content={<CustomTooltip />} />
                   <Legend wrapperStyle={{ paddingTop: '20px' }} iconType="circle" />
                   <Bar dataKey="distributors" stackId="stack" fill={T.blue} radius={[0, 0, 0, 0]} name="Distributors" />
-                  <Bar dataKey="channelPartners" stackId="stack" fill="#10b981" radius={[0, 0, 0, 0]} name="Channel Partners" />
+                  <Bar dataKey="channelPartners" stackId="stack" fill="var(--chart-2)" radius={[0, 0, 0, 0]} name="Channel Partners" />
                   <Bar dataKey="customers" stackId="stack" fill={T.navy} radius={[8, 8, 0, 0]} name="Customers" />
                   <Line type="monotone" dataKey="users" stroke={T.cyan} strokeWidth={3} dot={{ fill: T.cyan, r: 4, stroke: T.white, strokeWidth: 2 }} name="Total Users" />
                 </ComposedChart>

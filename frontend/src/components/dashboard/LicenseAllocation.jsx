@@ -286,7 +286,7 @@ function LicenseAllocation() {
   ];
 
   return (
-    <div className="min-h-screen p-6" style={{ background: T.offWhite }}>
+    <div className="p-4 sm:p-6">
       <div className="max-w-7xl mx-auto space-y-6">
         
         <ActiveProductFilter />
