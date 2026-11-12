@@ -507,7 +507,7 @@ export default function CustomerSupport() {
                   border: `1px solid ${T.border}`,
                   borderRadius: 12,
                   color: T.textDark,
-                  fontSize: 14,
+                  fontSize: "0.875rem",
                   outline: "none",
                   cursor: "pointer"
                 }}
@@ -530,7 +530,7 @@ export default function CustomerSupport() {
                 border: `1px solid ${T.border}`,
                 borderRadius: 12,
                 color: T.textDark,
-                fontSize: 14,
+                fontSize: "0.875rem",
                 outline: "none",
                 cursor: "pointer"
               }}
@@ -552,7 +552,7 @@ export default function CustomerSupport() {
                 border: `1px solid ${T.border}`,
                 borderRadius: 12,
                 color: T.textDark,
-                fontSize: 14,
+                fontSize: "0.875rem",
                 outline: "none",
                 cursor: "pointer"
               }}
@@ -612,7 +612,7 @@ export default function CustomerSupport() {
                     <th
                       key={col.field}
                       onClick={() => handleSort(col.field)}
-                      className="px-6 py-3.5 text-left text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                      className="px-6 py-3.5 text-left text-[0.6875rem] font-bold uppercase tracking-wider cursor-pointer transition-colors"
                       style={{ color: T.textMid, borderBottom: `2px solid ${T.border}`, width: col.width }}
                       onMouseEnter={(e) => { e.currentTarget.style.background = T.offWhite; }}
                       onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
@@ -624,7 +624,7 @@ export default function CustomerSupport() {
                     </th>
                   ))}
                   <th
-                    className="px-6 py-3.5 text-center text-[11px] font-bold uppercase tracking-wider"
+                    className="px-6 py-3.5 text-center text-[0.6875rem] font-bold uppercase tracking-wider"
                     style={{ color: T.textMid, borderBottom: `2px solid ${T.border}` }}
                   >
                     Action
@@ -731,7 +731,7 @@ export default function CustomerSupport() {
                           style={{
                             background: T.blue,
                             color: T.white,
-                            boxShadow: "0 2px 8px rgba(14,165,233,0.35)", cursor: "pointer"
+                            boxShadow: "0 2px 8px color-mix(in srgb, var(--brand) 35%, transparent)", cursor: "pointer"
                           }}
                           onMouseEnter={(e) => {
                             e.currentTarget.style.background = T.blueDark;
@@ -806,7 +806,7 @@ export default function CustomerSupport() {
 
               {/* Contact Information */}
               <div className="rounded-xl p-4" style={{ background: T.skyBg, border: `1px solid ${T.border}` }}>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider mb-3" style={{ color: T.textMid }}>
+                <h3 className="text-[0.6875rem] font-bold uppercase tracking-wider mb-3" style={{ color: T.textMid }}>
                   Contact Information
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -855,7 +855,7 @@ export default function CustomerSupport() {
 
               {/* Subject */}
               <div className="rounded-xl p-4" style={{ background: T.skyBg, border: `1px solid ${T.border}` }}>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider mb-2" style={{ color: T.textMid }}>
+                <h3 className="text-[0.6875rem] font-bold uppercase tracking-wider mb-2" style={{ color: T.textMid }}>
                   Subject
                 </h3>
                 <p style={{ color: T.textDark }}>{selectedTicket.subject}</p>
@@ -863,7 +863,7 @@ export default function CustomerSupport() {
 
               {/* Message */}
               <div className="rounded-xl p-4" style={{ background: T.skyBg, border: `1px solid ${T.border}` }}>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider mb-2" style={{ color: T.textMid }}>
+                <h3 className="text-[0.6875rem] font-bold uppercase tracking-wider mb-2" style={{ color: T.textMid }}>
                   Message
                 </h3>
                 <p className="whitespace-pre-wrap" style={{ color: T.textDark }}>
@@ -881,7 +881,7 @@ export default function CustomerSupport() {
 
               {/* Status Update */}
               <div className="rounded-xl p-4" style={{ background: "#DBEAFE", border: "1px solid #93C5FD" }}>
-                <label className="block text-[11px] font-bold uppercase tracking-wider mb-2" style={{ color: "#1E40AF" }}>
+                <label className="block text-[0.6875rem] font-bold uppercase tracking-wider mb-2" style={{ color: "#1E40AF" }}>
                   Update Status
                 </label>
                 <select

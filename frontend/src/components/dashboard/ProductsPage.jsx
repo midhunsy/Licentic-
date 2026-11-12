@@ -278,7 +278,7 @@ export default function ProductPage() {
               style={{
                 background: T.blue,
                 color: T.white,
-                boxShadow: "0 4px 14px -4px rgba(14,165,233,0.5)",
+                boxShadow: "0 4px 14px -4px color-mix(in srgb, var(--brand) 50%, transparent)",
               }}
             >
               <Plus className="w-4 h-4" />
@@ -477,7 +477,7 @@ export default function ProductPage() {
               <button
                 onClick={openCreate}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all"
-                style={{ background: T.blue, color: T.white, boxShadow: "0 4px 14px -4px rgba(14,165,233,0.5)" }}
+                style={{ background: T.blue, color: T.white, boxShadow: "0 4px 14px -4px color-mix(in srgb, var(--brand) 50%, transparent)" }}
               >
                 <Plus className="w-4 h-4" />
                 Create Product
@@ -810,7 +810,7 @@ export default function ProductPage() {
                 style={{
                   background: T.blue,
                   color: T.white,
-                  boxShadow: "0 4px 14px -4px rgba(14,165,233,0.5)",
+                  boxShadow: "0 4px 14px -4px color-mix(in srgb, var(--brand) 50%, transparent)",
                 }}
               >
                 {saving ? (

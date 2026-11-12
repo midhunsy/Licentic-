@@ -6,7 +6,7 @@ import {
 
 import { inr, inrShort } from "@/lib/format";
 
-const tooltipStyle = { borderRadius: 10, border: "1px solid #e2e8f0", boxShadow: "0 8px 24px rgb(15 23 42 / .12)", fontSize: 12, padding: "8px 10px" };
+const tooltipStyle = { borderRadius: 10, border: "1px solid #e2e8f0", boxShadow: "0 8px 24px rgb(15 23 42 / .12)", fontSize: "0.75rem", padding: "8px 10px" };
 
 // One chart, drawn as bar / horizontal bar / pie / donut / line / area from the same rows
 export default function ChartView({ data, type, nameKey = "name", valueKey = "value", palette, colorOf, onPick, money, options = {}, height = 250, accent = "var(--accent)" }) {
@@ -44,13 +44,13 @@ export default function ChartView({ data, type, nameKey = "name", valueKey = "va
               {data.map((d, i) => <Cell key={i} fill={color(d, i)} />)}
             </Pie>
             {tooltip}
-            {opts.legend && <Legend verticalAlign="bottom" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, textTransform: "capitalize" }} />}
+            {opts.legend && <Legend verticalAlign="bottom" iconType="circle" iconSize={8} wrapperStyle={{ fontSize: "0.75rem", textTransform: "capitalize" }} />}
           </PieChart>
         </ResponsiveContainer>
         {type === "donut" && (
           <div className="absolute inset-x-0 pointer-events-none flex flex-col items-center" style={{ top: opts.legend ? "38%" : "44%" }}>
             <span className="text-xl font-semibold text-gray-900 leading-none">{money ? inrShort(total) : total.toLocaleString("en-IN")}</span>
-            <span className="text-[11px] text-gray-500 mt-1">total</span>
+            <span className="text-[0.6875rem] text-gray-500 mt-1">total</span>
           </div>
         )}
       </div>
@@ -69,8 +69,8 @@ export default function ChartView({ data, type, nameKey = "name", valueKey = "va
             </linearGradient>
           </defs>
           {grid}
-          <XAxis dataKey={nameKey} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
-          <YAxis tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={fmtAxis} width={money ? 56 : 36} />
+          <XAxis dataKey={nameKey} tick={{ fontSize: "0.6875rem", fill: "#64748b" }} axisLine={false} tickLine={false} />
+          <YAxis tick={{ fontSize: "0.6875rem", fill: "#64748b" }} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={fmtAxis} width={money ? 56 : 36} />
           {tooltip}
           {type === "area" ? (
             <Area type={curve} dataKey={valueKey} stroke={accent} strokeWidth={2.5} fill={`url(#${gradientId})`} isAnimationActive={opts.animate} dot={{ r: 3, fill: accent }} activeDot={{ r: 6, onClick: (_, e) => pick?.(e?.payload) }}>
@@ -94,13 +94,13 @@ export default function ChartView({ data, type, nameKey = "name", valueKey = "va
         {opts.grid && <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={horizontal} horizontal={!horizontal} />}
         {horizontal ? (
           <>
-            <XAxis type="number" tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={fmtAxis} />
-            <YAxis type="category" dataKey={nameKey} interval={0} tick={{ fontSize: 11, fill: "#334155" }} axisLine={false} tickLine={false} width={Math.min(130, Math.max(60, longest * 6.5))} />
+            <XAxis type="number" tick={{ fontSize: "0.6875rem", fill: "#64748b" }} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={fmtAxis} />
+            <YAxis type="category" dataKey={nameKey} interval={0} tick={{ fontSize: "0.6875rem", fill: "#334155" }} axisLine={false} tickLine={false} width={Math.min(130, Math.max(60, longest * 6.5))} />
           </>
         ) : (
           <>
-            <XAxis dataKey={nameKey} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} interval={0} angle={data.length > 6 ? -25 : 0} textAnchor={data.length > 6 ? "end" : "middle"} height={data.length > 6 ? 54 : 28} />
-            <YAxis tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={fmtAxis} width={money ? 56 : 36} />
+            <XAxis dataKey={nameKey} tick={{ fontSize: "0.6875rem", fill: "#64748b" }} axisLine={false} tickLine={false} interval={0} angle={data.length > 6 ? -25 : 0} textAnchor={data.length > 6 ? "end" : "middle"} height={data.length > 6 ? 54 : 28} />
+            <YAxis tick={{ fontSize: "0.6875rem", fill: "#64748b" }} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={fmtAxis} width={money ? 56 : 36} />
           </>
         )}
         {tooltip}

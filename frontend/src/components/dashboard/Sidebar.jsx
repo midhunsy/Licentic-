@@ -229,7 +229,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-bold text-white truncate">{user.name}</p>
-                <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize bg-white/[0.12] text-sky-200 border border-white/[0.12]">
+                <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[0.6875rem] font-semibold capitalize bg-white/[0.12] text-sky-200 border border-white/[0.12]">
                   {user.role?.replace("_", " ")}
                 </span>
               </div>
@@ -240,7 +240,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
           {orgDisplay && (
             <div className="flex items-center gap-1.5 mt-3 ml-1">
               <Building2 className="w-3 h-3 text-sky-300/80 flex-shrink-0" />
-              <span className="text-[11px] font-medium text-sky-200/80 truncate">{orgDisplay}</span>
+              <span className="text-[0.6875rem] font-medium text-sky-200/80 truncate">{orgDisplay}</span>
             </div>
           )}
         </div>
@@ -282,7 +282,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
                       <>
                         {/* Active left accent */}
                         {isActive && (
-                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-gradient-to-b from-sky-400 to-cyan-400 shadow-[0_0_8px_rgba(14,165,233,0.8)]" />
+                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-gradient-to-b from-sky-400 to-cyan-400 shadow-[0_0_8px_color-mix(in srgb, var(--brand) 80%, transparent)]" />
                         )}
                         <Icon className={`
                           w-[17px] h-[17px] flex-shrink-0 transition-all duration-200
@@ -295,7 +295,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
                         <span className="flex-1 truncate">{link.label}</span>
                         {/* Badge */}
                         {showBadge && (
-                          <span className="relative flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-red-500 to-red-600 text-white shadow-md shadow-red-500/40">
+                          <span className="relative flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[0.625rem] font-bold bg-gradient-to-r from-red-500 to-red-600 text-white shadow-md shadow-red-500/40">
                             {badgeCount > 99 ? "99+" : badgeCount}
                             <span className="absolute inset-0 rounded-full bg-red-400 animate-ping opacity-25" />
                           </span>
@@ -315,7 +315,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
           <button
             type="button"
             onClick={() => setCustomizing(true)}
-            className="relative w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-[13px] font-semibold text-white/80 bg-white/[0.06] border border-white/[0.10] hover:bg-white/[0.12] hover:text-white transition-all duration-200"
+            className="relative w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-[0.8125rem] font-semibold text-white/80 bg-white/[0.06] border border-white/[0.10] hover:bg-white/[0.12] hover:text-white transition-all duration-200"
           >
             <Palette className="w-[17px] h-[17px] flex-shrink-0" />
             Customize look

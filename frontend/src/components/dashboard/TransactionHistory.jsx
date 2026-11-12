@@ -45,9 +45,9 @@ const Pill = ({ children, bg, color, borderColor }) => (
 
 const STAT_THEMES = [
   { bg: "linear-gradient(135deg, var(--brand-500) 0%, var(--brand-700) 100%)", icon: Activity,    key: "totalTransactions",    label: "Total Transactions"  },
-  { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: Package,      key: "totalUnitsTransferred", label: "Units Transferred"  },
-  { bg: "linear-gradient(135deg, #7C3AED 0%, #9333EA 100%)", icon: ArrowUpRight, key: "uniqueSenders",        label: "Unique Senders"      },
-  { bg: "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)", icon: Users,        key: "uniqueReceivers",      label: "Unique Receivers"    },
+  { bg: "linear-gradient(135deg, var(--chart-2) 0%, color-mix(in srgb, var(--chart-2) 78%, black) 100%)", icon: Package,      key: "totalUnitsTransferred", label: "Units Transferred"  },
+  { bg: "linear-gradient(135deg, var(--chart-3) 0%, color-mix(in srgb, var(--chart-3) 78%, black) 100%)", icon: ArrowUpRight, key: "uniqueSenders",        label: "Unique Senders"      },
+  { bg: "linear-gradient(135deg, var(--chart-4) 0%, color-mix(in srgb, var(--chart-4) 78%, black) 100%)", icon: Users,        key: "uniqueReceivers",      label: "Unique Receivers"    },
 ];
 
 const formatDate = (date, format = "short") => {
@@ -133,7 +133,7 @@ const displayName = (name) => (!name || typeof name !== "string") ? "Deleted Use
 
 const selStyle = {
   background: T.skyBg, border: `1px solid ${T.border}`, borderRadius: 12,
-  color: T.textDark, fontSize: 14, outline: "none", height: 44,
+  color: T.textDark, fontSize: "0.875rem", outline: "none", height: 44,
   paddingLeft: 16, paddingRight: 16, width: "100%",
 };
 
@@ -441,7 +441,7 @@ export default function TransactionHistory2() {
                   background: isActive ? T.blue : T.skyBg,
                   color: isActive ? T.white : T.textMid,
                   border: `1px solid ${isActive ? T.blue : T.border}`,
-                  boxShadow: isActive ? "0 4px 14px rgba(14,165,233,0.35)" : "none",
+                  boxShadow: isActive ? "0 4px 14px color-mix(in srgb, var(--brand) 35%, transparent)" : "none",
                 }}>
                 <Icon style={{ width: 16, height: 16 }} />
                 {tab.label}
@@ -481,7 +481,7 @@ export default function TransactionHistory2() {
                         <div className="flex-1 pb-4">
                           <div className="rounded-xl p-5 transition-all duration-200"
                             style={{ background: T.white, border: `1px solid ${T.border}`, boxShadow: "0 2px 8px rgba(27,58,92,0.06)" }}
-                            onMouseEnter={(e) => { e.currentTarget.style.borderColor = T.blue; e.currentTarget.style.boxShadow = "0 4px 16px rgba(14,165,233,0.12)"; }}
+                            onMouseEnter={(e) => { e.currentTarget.style.borderColor = T.blue; e.currentTarget.style.boxShadow = "0 4px 16px color-mix(in srgb, var(--brand) 12%, transparent)"; }}
                             onMouseLeave={(e) => { e.currentTarget.style.borderColor = T.border; e.currentTarget.style.boxShadow = "0 2px 8px rgba(27,58,92,0.06)"; }}>
                             <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 mb-3">
                               <div className="flex-1">
@@ -557,7 +557,7 @@ export default function TransactionHistory2() {
                         }}>
                           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             {Icon && <Icon style={{ width: 13, height: 13, color: T.textLight }} />}
-                            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: T.textMid }}>
+                            <span style={{ fontSize: "0.6875rem", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: T.textMid }}>
                               {col.label}
                             </span>
                           </div>
@@ -593,7 +593,7 @@ export default function TransactionHistory2() {
                         {/* ID — pill style like screenshot */}
                         <td style={cell}>
                           <span style={{
-                            fontFamily: "monospace", fontSize: 12, fontWeight: 700,
+                            fontFamily: "monospace", fontSize: "0.75rem", fontWeight: 700,
                             color: T.textMid,
                             background: T.skyBg, border: `1px solid ${T.border}`,
                             borderRadius: 20, padding: "4px 12px",
@@ -605,7 +605,7 @@ export default function TransactionHistory2() {
 
                         {/* Date */}
                         <td style={cell}>
-                          <span style={{ fontSize: 13, color: T.textDark, fontWeight: 500 }}>{txn.date || "N/A"}</span>
+                          <span style={{ fontSize: "0.8125rem", color: T.textDark, fontWeight: 500 }}>{txn.date || "N/A"}</span>
                         </td>
 
                         {/* Type */}
@@ -614,7 +614,7 @@ export default function TransactionHistory2() {
                             display: "inline-flex", alignItems: "center", gap: 5,
                             padding: "5px 12px", borderRadius: 8,
                             background: tCol.bg, color: tCol.color, border: `1px solid ${tCol.border}`,
-                            fontSize: 12, fontWeight: 600,
+                            fontSize: "0.75rem", fontWeight: 600,
                           }}>
                             {getTypeIcon(txn.type)}
                             <span style={{ textTransform: "capitalize" }}>{txn.type || "unknown"}</span>
@@ -629,12 +629,12 @@ export default function TransactionHistory2() {
                               display: "flex", alignItems: "center", justifyContent: "center",
                               background: txn.from ? T.skyBg : T.offWhite,
                               color: txn.from ? T.blue : T.textLight,
-                              fontSize: 12, fontWeight: 700,
+                              fontSize: "0.75rem", fontWeight: 700,
                               border: `1.5px solid ${txn.from ? `color-mix(in srgb, ${T.blue} 31%, transparent)` : T.border}`,
                             }}>
                               {getInitial(txn.from)}
                             </div>
-                            <span style={{ fontSize: 13, fontWeight: 600, color: txn.from ? T.textDark : T.textLight }}>
+                            <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: txn.from ? T.textDark : T.textLight }}>
                               {displayName(txn.from)}
                             </span>
                           </div>
@@ -648,12 +648,12 @@ export default function TransactionHistory2() {
                               display: "flex", alignItems: "center", justifyContent: "center",
                               background: txn.to ? "#ECFDF5" : T.offWhite,
                               color: txn.to ? "#059669" : T.textLight,
-                              fontSize: 12, fontWeight: 700,
+                              fontSize: "0.75rem", fontWeight: 700,
                               border: `1.5px solid ${txn.to ? "#A7F3D0" : T.border}`,
                             }}>
                               {getInitial(txn.to)}
                             </div>
-                            <span style={{ fontSize: 13, fontWeight: 600, color: txn.to ? T.textDark : T.textLight }}>
+                            <span style={{ fontSize: "0.8125rem", fontWeight: 600, color: txn.to ? T.textDark : T.textLight }}>
                               {displayName(txn.to)}
                             </span>
                           </div>
@@ -665,7 +665,7 @@ export default function TransactionHistory2() {
                             width: 32, height: 32, borderRadius: "50%",
                             display: "flex", alignItems: "center", justifyContent: "center",
                             background: T.skyBg, border: `1px solid ${T.border}`,
-                            fontSize: 13, fontWeight: 700, color: T.textDark,
+                            fontSize: "0.8125rem", fontWeight: 700, color: T.textDark,
                           }}>
                             {txn.quantity ?? 0}
                           </div>
@@ -675,7 +675,7 @@ export default function TransactionHistory2() {
                         <td style={cell}>
                           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                             <Package style={{ width: 14, height: 14, color: T.textLight, flexShrink: 0 }} />
-                            <span style={{ fontSize: 13, color: T.textDark, fontWeight: 500 }} title={txn.licenseType}>
+                            <span style={{ fontSize: "0.8125rem", color: T.textDark, fontWeight: 500 }} title={txn.licenseType}>
                               {txn.licenseType || "N/A"}
                             </span>
                           </div>
@@ -687,7 +687,7 @@ export default function TransactionHistory2() {
                             display: "inline-flex", alignItems: "center", gap: 5,
                             padding: "5px 12px", borderRadius: 20,
                             background: sCol.bg, color: sCol.color, border: `1px solid ${sCol.border}`,
-                            fontSize: 12, fontWeight: 600,
+                            fontSize: "0.75rem", fontWeight: 600,
                           }}>
                             {getStatusIcon(txn.status)}
                             <span style={{ textTransform: "capitalize" }}>{txn.status || "unknown"}</span>
@@ -698,18 +698,18 @@ export default function TransactionHistory2() {
                         <td style={cell}>
                           {rd.date ? (
                             <div>
-                              <div style={{ fontSize: 11, color: T.textLight, fontWeight: 600, marginBottom: 2, textTransform: "capitalize" }}>
+                              <div style={{ fontSize: "0.6875rem", color: T.textLight, fontWeight: 600, marginBottom: 2, textTransform: "capitalize" }}>
                                 {rd.label}
                               </div>
-                              <div style={{ fontSize: 14, color: T.textDark, fontWeight: 700, lineHeight: 1.2 }}>
+                              <div style={{ fontSize: "0.875rem", color: T.textDark, fontWeight: 700, lineHeight: 1.2 }}>
                                 {formatDate(rd.date)}
                               </div>
-                              <div style={{ fontSize: 11, color: T.textLight, marginTop: 2 }}>
+                              <div style={{ fontSize: "0.6875rem", color: T.textLight, marginTop: 2 }}>
                                 {formatDate(rd.date, "relative")}
                               </div>
                             </div>
                           ) : (
-                            <span style={{ fontSize: 12, color: T.textLight }}>N/A</span>
+                            <span style={{ fontSize: "0.75rem", color: T.textLight }}>N/A</span>
                           )}
                         </td>
                       </tr>

@@ -116,7 +116,7 @@ const DateRangePicker = ({ startDate, endDate, onDateChange, onClose, onClearFil
               style={{
                 background: localStartDate && localEndDate ? T.blue : T.border,
                 color: localStartDate && localEndDate ? T.white : T.textLight,
-                boxShadow: localStartDate && localEndDate ? "0 4px 14px rgba(14,165,233,0.4)" : "none",
+                boxShadow: localStartDate && localEndDate ? "0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent)" : "none",
                 cursor: localStartDate && localEndDate ? "pointer" : "not-allowed",
               }}
             >
@@ -160,7 +160,7 @@ const ExportMenu = ({ onExport }) => (
 // ============================================================
 const EnhancedStatsCard = ({ title, value, subtitle, icon: Icon, color, trend, trendValue, delay = 0 }) => {
   const palette = {
-    blue:   { solid: T.blue, bg: T.skyBg, glow: "rgba(14,165,233,0.25)" },
+    blue:   { solid: T.blue, bg: T.skyBg, glow: "color-mix(in srgb, var(--brand) 25%, transparent)" },
     green:  { solid: "#10b981", bg: "#ecfdf5", glow: "rgba(16,185,129,0.25)" },
     cyan:   { solid: T.cyan, bg: "#ecfeff", glow: "rgba(34,211,238,0.25)" },
     orange: { solid: "#f59e0b", bg: "#fffbeb", glow: "rgba(245,158,11,0.25)" },
@@ -336,7 +336,7 @@ const AllocationDrillDown = ({ allocationBreakdown, distributorDetails, channelP
   const renderDistributorList = () => (
     <div className="animate-fade-in-up space-y-4">
       <div className="mb-6 text-center">
-        <div className="mb-3 inline-flex items-center justify-center rounded-2xl p-3" style={{ background: T.blue, boxShadow: `0 6px 20px rgba(14,165,233,0.35)` }}>
+        <div className="mb-3 inline-flex items-center justify-center rounded-2xl p-3" style={{ background: T.blue, boxShadow: `0 6px 20px color-mix(in srgb, var(--brand) 35%, transparent)` }}>
           <Building2 className="h-6 w-6 text-white" />
         </div>
         <h3 className="text-xl font-extrabold" style={{ color: T.navy }}>Select a Distributor</h3>
@@ -455,7 +455,7 @@ const AllocationDrillDown = ({ allocationBreakdown, distributorDetails, channelP
         {/* Header */}
         <div className="rounded-2xl p-6" style={{ background: T.navy, boxShadow: T.shadowLg }}>
           <div className="mb-4 flex items-center gap-4">
-            <div className="rounded-xl p-3" style={{ background: T.blue, boxShadow: `0 4px 14px rgba(14,165,233,0.4)` }}>
+            <div className="rounded-xl p-3" style={{ background: T.blue, boxShadow: `0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent)` }}>
               <Building2 className="h-7 w-7 text-white" />
             </div>
             <div>
@@ -601,7 +601,7 @@ const AllocationDrillDown = ({ allocationBreakdown, distributorDetails, channelP
             <button
               onClick={resetToCompany}
               className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white transition-all"
-              style={{ background: T.blue, boxShadow: `0 4px 14px rgba(14,165,233,0.35)` }}
+              style={{ background: T.blue, boxShadow: `0 4px 14px color-mix(in srgb, var(--brand) 35%, transparent)` }}
             >
               <Home className="h-4 w-4" />
               Back to Overview
@@ -837,8 +837,8 @@ const DistributorDetailModal = ({ distributor, onClose, isChannelPartner }) => {
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={details.channelPartners}>
                         <CartesianGrid strokeDasharray="3 3" stroke={T.border} />
-                        <XAxis dataKey="name" stroke={T.textMid} style={{ fontSize: '12px' }} />
-                        <YAxis stroke={T.textMid} style={{ fontSize: '12px' }} />
+                        <XAxis dataKey="name" stroke={T.textMid} style={{ fontSize: "0.75rem" }} />
+                        <YAxis stroke={T.textMid} style={{ fontSize: "0.75rem" }} />
                         <Tooltip content={<CustomTooltip />} />
                         <Legend iconType="circle" />
                         <Bar dataKey="allocated" fill={T.blue} radius={[8, 8, 0, 0]} name="Allocated" />
@@ -1254,8 +1254,8 @@ export default function CompanyOverview() {
               <ResponsiveContainer width="100%" height={350}>
                 <ComposedChart data={monthlyTrend}>
                   <CartesianGrid strokeDasharray="3 3" stroke={T.border} />
-                  <XAxis dataKey="month" stroke={T.textMid} style={{ fontSize: '12px' }} />
-                  <YAxis stroke={T.textMid} style={{ fontSize: '12px' }} />
+                  <XAxis dataKey="month" stroke={T.textMid} style={{ fontSize: "0.75rem" }} />
+                  <YAxis stroke={T.textMid} style={{ fontSize: "0.75rem" }} />
                   <Tooltip content={<CustomTooltip />} />
                   <Legend wrapperStyle={{ paddingTop: '20px' }} iconType="circle" />
                   <Bar dataKey="toDistributors" stackId="allocations" fill={T.blue} radius={[0, 0, 0, 0]} name="To Distributors" />
@@ -1279,8 +1279,8 @@ export default function CompanyOverview() {
               <ResponsiveContainer width="100%" height={350}>
                 <ComposedChart data={monthlyTrend}>
                   <CartesianGrid strokeDasharray="3 3" stroke={T.border} />
-                  <XAxis dataKey="month" stroke={T.textMid} style={{ fontSize: '12px' }} />
-                  <YAxis stroke={T.textMid} style={{ fontSize: '12px' }} />
+                  <XAxis dataKey="month" stroke={T.textMid} style={{ fontSize: "0.75rem" }} />
+                  <YAxis stroke={T.textMid} style={{ fontSize: "0.75rem" }} />
                   <Tooltip content={<CustomTooltip />} />
                   <Legend wrapperStyle={{ paddingTop: '20px' }} iconType="circle" />
                   <Bar dataKey="distributors" stackId="stack" fill={T.blue} radius={[0, 0, 0, 0]} name="Distributors" />

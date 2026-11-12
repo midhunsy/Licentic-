@@ -137,7 +137,7 @@ const DateRangePicker = ({ startDate, endDate, onDateChange, onClose, onClearFil
               style={{
                 background: localStartDate && localEndDate ? T.blue : T.border,
                 color: localStartDate && localEndDate ? T.white : T.textLight,
-                boxShadow: localStartDate && localEndDate ? "0 4px 14px rgba(14,165,233,0.4)" : "none",
+                boxShadow: localStartDate && localEndDate ? "0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent)" : "none",
                 cursor: localStartDate && localEndDate ? "pointer" : "not-allowed",
               }}
             >
@@ -208,7 +208,7 @@ const Card3D = ({ children, className = "", style = {}, onClick, delay = 0 }) =>
 // ============================================================
 const EnhancedStatsCard = ({ title, value, subtitle, icon: Icon, color, trend, trendValue, delay = 0 }) => {
   const palette = {
-    blue:   { solid: T.blue, bg: T.skyBg, glow: "rgba(14,165,233,0.25)" },
+    blue:   { solid: T.blue, bg: T.skyBg, glow: "color-mix(in srgb, var(--brand) 25%, transparent)" },
     green:  { solid: "#10b981", bg: "#ecfdf5", glow: "rgba(16,185,129,0.25)" },
     cyan:   { solid: T.cyan, bg: "#ecfeff", glow: "rgba(34,211,238,0.25)" },
     orange: { solid: "#f59e0b", bg: "#fffbeb", glow: "rgba(245,158,11,0.25)" },
@@ -339,11 +339,11 @@ const TopPerformersCard = ({ data }) => {
               key={index} 
               className="group flex items-center gap-3 rounded-xl p-3.5 transition-all duration-300"
               style={{ 
-                background: `linear-gradient(90deg, ${T.skyBg} 0%, rgba(14,165,233,0.05) 100%)`,
+                background: `linear-gradient(90deg, ${T.skyBg} 0%, color-mix(in srgb, var(--brand) 5%, transparent) 100%)`,
                 border: `1px solid ${T.border}`
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.boxShadow = "0 4px 12px rgba(14,165,233,0.15)";
+                e.currentTarget.style.boxShadow = "0 4px 12px color-mix(in srgb, var(--brand) 15%, transparent)";
                 e.currentTarget.style.transform = "scale(1.02)";
               }}
               onMouseLeave={(e) => {
@@ -461,7 +461,7 @@ const ProductLicensesCard = ({ products }) => {
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.transform = "translateY(-2px)";
-                    e.currentTarget.style.boxShadow = "0 8px 20px rgba(14,165,233,0.2)";
+                    e.currentTarget.style.boxShadow = "0 8px 20px color-mix(in srgb, var(--brand) 20%, transparent)";
                   }}
                   onMouseLeave={(e) => {
                     e.currentTarget.style.transform = "translateY(0)";
@@ -572,7 +572,7 @@ const ProductLicensesCard = ({ products }) => {
                       style={{ background: T.skyBg, border: `1px solid ${T.border}` }}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.transform = "translateY(-2px)";
-                        e.currentTarget.style.boxShadow = "0 8px 20px rgba(14,165,233,0.2)";
+                        e.currentTarget.style.boxShadow = "0 8px 20px color-mix(in srgb, var(--brand) 20%, transparent)";
                       }}
                       onMouseLeave={(e) => {
                         e.currentTarget.style.transform = "translateY(0)";
@@ -623,7 +623,7 @@ const ProductLicensesCard = ({ products }) => {
               <button 
                 onClick={closeProductModal}
                 className="rounded-xl px-6 py-2.5 font-semibold text-white transition-all"
-                style={{ background: T.blue, boxShadow: "0 4px 14px rgba(14,165,233,0.4)" }}
+                style={{ background: T.blue, boxShadow: "0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent)" }}
               >
                 Close
               </button>
@@ -754,7 +754,7 @@ const ProductLicensesCard = ({ products }) => {
               <button 
                 onClick={closeAllModals}
                 className="rounded-xl px-6 py-2.5 font-semibold text-white transition-all"
-                style={{ background: T.blue, boxShadow: "0 4px 14px rgba(14,165,233,0.4)" }}
+                style={{ background: T.blue, boxShadow: "0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent)" }}
               >
                 Close
               </button>
@@ -1372,7 +1372,7 @@ const generatePDF = async () => {
               <button
                 onClick={() => setShowExportMenu(!showExportMenu)}
                 className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white transition-all"
-                style={{ background: T.blue, boxShadow: `0 4px 14px rgba(14,165,233,0.4)` }}
+                style={{ background: T.blue, boxShadow: `0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent)` }}
               >
                 <Download className="h-4 w-4" />
                 Export Report
@@ -1486,7 +1486,7 @@ const generatePDF = async () => {
                   <XAxis 
                     dataKey="name" 
                     stroke={T.textMid}
-                    tick={{ fontSize: 11 }} 
+                    tick={{ fontSize: "0.6875rem" }} 
                     angle={-45}
                     textAnchor="end"
                     height={100}
@@ -1541,11 +1541,11 @@ const generatePDF = async () => {
                     <XAxis 
                       dataKey="month" 
                       stroke={T.textMid}
-                      tick={{ fontSize: 12, fontWeight: 600 }}
+                      tick={{ fontSize: "0.75rem", fontWeight: 600 }}
                     />
                     <YAxis 
                       stroke={T.textMid}
-                      tick={{ fontSize: 12 }}
+                      tick={{ fontSize: "0.75rem" }}
                     />
                     <Tooltip content={<CustomTooltip />} />
                     <Legend 
@@ -1618,7 +1618,7 @@ const generatePDF = async () => {
               <XAxis 
                 dataKey="name" 
                 stroke={T.textMid}
-                tick={{ fontSize: 11 }}
+                tick={{ fontSize: "0.6875rem" }}
               />
               <YAxis 
                 stroke={T.textMid}
@@ -1675,7 +1675,7 @@ const generatePDF = async () => {
                   style={{
                     background: filterStatus === status ? T.blue : T.skyBg,
                     color: filterStatus === status ? T.white : T.textMid,
-                    boxShadow: filterStatus === status ? `0 4px 14px rgba(14,165,233,0.3)` : 'none'
+                    boxShadow: filterStatus === status ? `0 4px 14px color-mix(in srgb, var(--brand) 30%, transparent)` : 'none'
                   }}
                 >
                   {status === 'all' ? 'All' : status === 'high' ? 'High Usage' : status === 'active' ? 'Active' : 'Low Usage'}

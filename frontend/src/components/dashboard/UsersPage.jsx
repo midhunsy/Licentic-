@@ -40,7 +40,7 @@ const ThemedInput = ({ id, type = "text", value, onChange, placeholder, disabled
       border: `1.5px solid ${error ? "#FCA5A5" : T.border}`,
       borderRadius: 12,
       color: disabled ? T.textLight : T.textDark,
-      fontSize: 14,
+      fontSize: "0.875rem",
       padding: "0 16px",
       outline: "none",
       transition: "border-color 0.2s",
@@ -64,7 +64,7 @@ function PermissionItem({ icon: Icon, text, isAdmin }) {
         className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
         style={{
           background: isAdmin
-            ? "linear-gradient(135deg, #7C3AED, #9333EA)"
+            ? "linear-gradient(135deg, var(--brand-700), var(--brand-500))"
             : T.blue,
           boxShadow: "0 3px 8px rgba(0,0,0,0.15)",
         }}
@@ -177,7 +177,7 @@ export default function Settings() {
                   background: isActive ? T.blue : T.skyBg,
                   color:      isActive ? T.white : T.textMid,
                   border:     `1px solid ${isActive ? T.blue : T.border}`,
-                  boxShadow:  isActive ? "0 4px 14px rgba(14,165,233,0.35)" : "none",
+                  boxShadow:  isActive ? "0 4px 14px color-mix(in srgb, var(--brand) 35%, transparent)" : "none",
                 }}
               >
                 <Icon style={{ width: 16, height: 16 }} />
@@ -202,7 +202,7 @@ export default function Settings() {
               <div className="flex items-center gap-3">
                 <div
                   className="w-9 h-9 rounded-xl flex items-center justify-center"
-                  style={{ background: T.blue, boxShadow: "0 4px 12px rgba(14,165,233,0.25)" }}
+                  style={{ background: T.blue, boxShadow: "0 4px 12px color-mix(in srgb, var(--brand) 25%, transparent)" }}
                 >
                   <UserIcon style={{ color: T.white, width: 18, height: 18 }} />
                 </div>
@@ -321,10 +321,10 @@ export default function Settings() {
                   style={{
                     background: T.blue,
                     color: T.white,
-                    boxShadow: "0 4px 14px rgba(14,165,233,0.35)",
+                    boxShadow: "0 4px 14px color-mix(in srgb, var(--brand) 35%, transparent)",
                   }}
-                  onMouseEnter={(e) => { if (!loading) { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 6px 20px rgba(14,165,233,0.5)"; } }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "0 4px 14px rgba(14,165,233,0.35)"; }}
+                  onMouseEnter={(e) => { if (!loading) { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 6px 20px color-mix(in srgb, var(--brand) 50%, transparent)"; } }}
+                  onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "0 4px 14px color-mix(in srgb, var(--brand) 35%, transparent)"; }}
                 >
                   {loading ? (
                     <>
@@ -348,7 +348,7 @@ export default function Settings() {
             <div className="p-5 flex items-center gap-3" style={{ borderBottom: `1px solid ${T.border}` }}>
               <div
                 className="w-9 h-9 rounded-xl flex items-center justify-center"
-                style={{ background: "linear-gradient(135deg, #7C3AED, #9333EA)", boxShadow: "0 4px 12px rgba(124,58,237,0.25)" }}
+                style={{ background: "linear-gradient(135deg, var(--brand-700), var(--brand-500))", boxShadow: "0 4px 12px color-mix(in srgb, var(--brand) 25%, transparent)" }}
               >
                 <Lock style={{ color: T.white, width: 18, height: 18 }} />
               </div>
@@ -364,7 +364,7 @@ export default function Settings() {
                 <div className="flex items-start gap-4">
                   <div
                     className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0"
-                    style={{ background: "linear-gradient(135deg, #7C3AED, #9333EA)", boxShadow: "0 4px 12px rgba(124,58,237,0.25)" }}
+                    style={{ background: "linear-gradient(135deg, var(--brand-700), var(--brand-500))", boxShadow: "0 4px 12px color-mix(in srgb, var(--brand) 25%, transparent)" }}
                   >
                     <Mail style={{ color: T.white, width: 20, height: 20 }} />
                   </div>
@@ -379,7 +379,7 @@ export default function Settings() {
                       style={{ background: T.white, border: `1px solid ${T.border}` }}
                     >
                       <div className="flex items-center gap-2">
-                        <Mail style={{ width: 14, height: 14, color: "#7C3AED" }} />
+                        <Mail style={{ width: 14, height: 14, color: "var(--brand-600)" }} />
                         <span className="text-xs" style={{ color: T.textMid }}>Registered Email:</span>
                       </div>
                       <span className="text-sm font-bold" style={{ color: T.textDark }}>{user.email}</span>
@@ -406,12 +406,12 @@ export default function Settings() {
                   disabled={loading}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 disabled:opacity-50"
                   style={{
-                    background: "linear-gradient(135deg, #7C3AED, #9333EA)",
+                    background: "linear-gradient(135deg, var(--brand-700), var(--brand-500))",
                     color: T.white,
-                    boxShadow: "0 4px 14px rgba(124,58,237,0.35)",
+                    boxShadow: "0 4px 14px color-mix(in srgb, var(--brand) 35%, transparent)",
                   }}
-                  onMouseEnter={(e) => { if (!loading) { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 6px 20px rgba(124,58,237,0.5)"; } }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "0 4px 14px rgba(124,58,237,0.35)"; }}
+                  onMouseEnter={(e) => { if (!loading) { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 6px 20px color-mix(in srgb, var(--brand) 50%, transparent)"; } }}
+                  onMouseLeave={(e) => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "0 4px 14px color-mix(in srgb, var(--brand) 35%, transparent)"; }}
                 >
                   {loading ? (
                     <>
@@ -437,7 +437,7 @@ export default function Settings() {
         <Card3D>
           <div style={{
             height: 4, borderRadius: "12px 12px 0 0",
-            background: isAdmin ? "linear-gradient(90deg, #7C3AED, #9333EA)" : T.navy,
+            background: isAdmin ? "linear-gradient(90deg, var(--brand-700), var(--brand-500))" : T.navy,
           }} />
 
           {/* Card header */}
@@ -445,8 +445,8 @@ export default function Settings() {
             <div
               className="w-9 h-9 rounded-xl flex items-center justify-center"
               style={{
-                background: isAdmin ? "linear-gradient(135deg, #7C3AED, #9333EA)" : T.blue,
-                boxShadow: isAdmin ? "0 4px 12px rgba(124,58,237,0.25)" : "0 4px 12px rgba(14,165,233,0.25)",
+                background: isAdmin ? "linear-gradient(135deg, var(--brand-700), var(--brand-500))" : T.blue,
+                boxShadow: isAdmin ? "0 4px 12px color-mix(in srgb, var(--brand) 25%, transparent)" : "0 4px 12px color-mix(in srgb, var(--brand) 25%, transparent)",
               }}
             >
               <Shield style={{ color: T.white, width: 18, height: 18 }} />
@@ -473,9 +473,9 @@ export default function Settings() {
                     <span
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold"
                       style={{
-                        background: isAdmin ? "linear-gradient(135deg, #7C3AED, #9333EA)" : T.blue,
+                        background: isAdmin ? "linear-gradient(135deg, var(--brand-700), var(--brand-500))" : T.blue,
                         color: T.white,
-                        boxShadow: isAdmin ? "0 3px 10px rgba(124,58,237,0.3)" : "0 3px 10px rgba(14,165,233,0.3)",
+                        boxShadow: isAdmin ? "0 3px 10px color-mix(in srgb, var(--brand) 30%, transparent)" : "0 3px 10px color-mix(in srgb, var(--brand) 30%, transparent)",
                       }}
                     >
                       {isAdmin && <Crown style={{ width: 12, height: 12 }} />}

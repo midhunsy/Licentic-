@@ -53,7 +53,7 @@ const STAT_THEMES = [
 // Shared select style
 const selStyle = {
   background: T.skyBg, border: `1px solid ${T.border}`, borderRadius: 10,
-  color: T.textDark, fontSize: 13, outline: "none", height: 40,
+  color: T.textDark, fontSize: "0.8125rem", outline: "none", height: 40,
   paddingLeft: 12, paddingRight: 12, width: "100%", cursor: "pointer",
 };
 
@@ -271,7 +271,7 @@ export default function PartnerProgram() {
           const isActive = activeStatFilter === s.key;
           return (
             <Card3D key={i} delay={i * 80} onClick={() => handleStatCardClick(s.key)}
-              style={{ cursor: "pointer", ...(isActive ? { border: `2px solid ${T.blue}`, boxShadow: `0 0 0 4px rgba(14,165,233,0.12), ${T.shadow}` } : {}) }}>
+              style={{ cursor: "pointer", ...(isActive ? { border: `2px solid ${T.blue}`, boxShadow: `0 0 0 4px color-mix(in srgb, var(--brand) 12%, transparent), ${T.shadow}` } : {}) }}>
               <div style={{ height: 4, borderRadius: "12px 12px 0 0", background: s.bg }} />
               <div className="p-5">
                 <div className="flex items-center justify-between mb-3">
@@ -450,7 +450,7 @@ export default function PartnerProgram() {
                         <div className="w-2 h-2 rounded-full" style={{ background: "#10B981" }} />Company
                       </div>
                       <Select value={companyStatus} disabled={!canTakeAction(app, "company")} onValueChange={(v) => updateStatus(app._id, v)}>
-                        <SelectTrigger style={{ ...selStyle, height: 36, fontSize: 12, background: T.white, flex: 1 }}><SelectValue /></SelectTrigger>
+                        <SelectTrigger style={{ ...selStyle, height: 36, fontSize: "0.75rem", background: T.white, flex: 1 }}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="pending">Pending</SelectItem>
                           <SelectItem value="accepted">Accepted</SelectItem>
@@ -466,7 +466,7 @@ export default function PartnerProgram() {
                           <div className="w-2 h-2 rounded-full" style={{ background: T.blue }} />Distributor
                         </div>
                         <Select value={distributorStatus} disabled={!canTakeAction(app, "distributor")} onValueChange={(v) => updateStatus(app._id, v)}>
-                          <SelectTrigger style={{ ...selStyle, height: 36, fontSize: 12, background: T.white, flex: 1 }}><SelectValue /></SelectTrigger>
+                          <SelectTrigger style={{ ...selStyle, height: 36, fontSize: "0.75rem", background: T.white, flex: 1 }}><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="pending">Pending</SelectItem>
                             <SelectItem value="accepted">Accepted</SelectItem>
@@ -500,7 +500,7 @@ export default function PartnerProgram() {
                         <Select
                           value={selectedDistributorByApp[app._id] || ""}
                           onValueChange={(value) => setSelectedDistributorByApp((prev) => ({ ...prev, [app._id]: value }))}>
-                          <SelectTrigger style={{ ...selStyle, height: 36, fontSize: 12, background: T.white, border: "1px solid #FDE68A", flex: 1 }}>
+                          <SelectTrigger style={{ ...selStyle, height: 36, fontSize: "0.75rem", background: T.white, border: "1px solid #FDE68A", flex: 1 }}>
                             <SelectValue placeholder="Select Distributor" />
                           </SelectTrigger>
                           <SelectContent>
@@ -535,7 +535,7 @@ export default function PartnerProgram() {
           <DialogHeader className="pb-4" style={{ borderBottom: `1px solid ${T.border}` }}>
             <div className="flex items-start gap-4">
               <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0"
-                style={{ background: T.blue, boxShadow: "0 4px 14px rgba(14,165,233,0.3)" }}>
+                style={{ background: T.blue, boxShadow: "0 4px 14px color-mix(in srgb, var(--brand) 30%, transparent)" }}>
                 <Building style={{ color: T.white, width: 22, height: 22 }} />
               </div>
               <div className="flex-1">

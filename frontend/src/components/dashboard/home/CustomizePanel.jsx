@@ -356,7 +356,7 @@ export default function CustomizePanel({ open, onClose, role }) {
                         {!meta.fixed && (
                           <div className="flex rounded-md border overflow-hidden">
                             {SIZES.map((s) => (
-                              <button key={s.id} title={s.title} onClick={() => setLayout(layout.map((x) => (x.id === w.id ? { ...x, size: s.id } : x)))} className={`px-1.5 py-0.5 text-[11px] ${w.size === s.id ? "text-white" : "text-gray-500 hover:bg-gray-50"}`} style={w.size === s.id ? { background: "var(--accent)" } : undefined}>{s.label}</button>
+                              <button key={s.id} title={s.title} onClick={() => setLayout(layout.map((x) => (x.id === w.id ? { ...x, size: s.id } : x)))} className={`px-1.5 py-0.5 text-[0.6875rem] ${w.size === s.id ? "text-white" : "text-gray-500 hover:bg-gray-50"}`} style={w.size === s.id ? { background: "var(--accent)" } : undefined}>{s.label}</button>
                             ))}
                           </div>
                         )}

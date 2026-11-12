@@ -119,7 +119,7 @@ export function Greeting({ name, role, scope, data, insight: override, chips = [
             {chips.map((c) => (
               <MaybeLink key={c.label} to={c.to} className="rounded-xl px-3 py-2 text-left transition hover:scale-[1.03]" style={{ background: light ? "white" : "rgb(255 255 255 / .16)", border: light ? "1px solid #e2e8f0" : "1px solid rgb(255 255 255 / .22)" }}>
                 <div className="text-lg font-semibold leading-none">{c.value}</div>
-                <div className="text-[11px] opacity-80 mt-1">{c.label}</div>
+                <div className="text-[0.6875rem] opacity-80 mt-1">{c.label}</div>
               </MaybeLink>
             ))}
           </div>
@@ -135,7 +135,7 @@ function Trend({ now, before, money }) {
   const Icon = d > 0 ? TrendingUp : d < 0 ? TrendingDown : Minus;
   const cls = d > 0 ? "text-emerald-700 bg-emerald-50" : d < 0 ? "text-red-600 bg-red-50" : "text-gray-600 bg-gray-100";
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${cls}`} title={`Last month: ${money ? inr(before) : before}`}>
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-medium ${cls}`} title={`Last month: ${money ? inr(before) : before}`}>
       <Icon className="h-3 w-3" />{d > 0 ? "+" : ""}{d}%
     </span>
   );
@@ -148,7 +148,7 @@ function KpiTile({ icon: Icon, label, value, hint, to, trend, progress, tone }) 
         <span className="p-2 rounded-xl" style={{ background: tone ? `${tone}1a` : "color-mix(in srgb, var(--accent) 12%, white)", color: tone || "var(--accent)" }}><Icon className="h-4 w-4" /></span>
         {trend}
       </div>
-      <div className="mt-3 text-[13px] leading-tight text-gray-500 line-clamp-2 min-h-[2.1em]">{label}</div>
+      <div className="mt-3 text-[0.8125rem] leading-tight text-gray-500 line-clamp-2 min-h-[2.1em]">{label}</div>
       <div className="text-2xl font-semibold text-gray-900 tracking-tight">{value}</div>
       {progress !== undefined && <div className="mt-2 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div className="h-full rounded-full" style={{ width: `${Math.min(100, progress)}%`, background: "var(--accent)" }} /></div>}
       {hint && <div className="text-xs text-gray-500 mt-1">{hint}</div>}
@@ -199,7 +199,7 @@ function WidgetCard({ meta, size, editing, chartType, onChartType, onExpand, onH
           <div className="min-w-0 flex items-start gap-2">
             {editing && <GripVertical className="h-4 w-4 mt-0.5 text-gray-400 shrink-0" />}
             <div className="min-w-0">
-              <h3 className="text-[15px] font-semibold text-gray-900 truncate">{meta.title}</h3>
+              <h3 className="text-[0.9375rem] font-semibold text-gray-900 truncate">{meta.title}</h3>
               {meta.subtitle && <p className="text-xs text-gray-500 truncate">{meta.subtitle}</p>}
             </div>
           </div>
@@ -208,7 +208,7 @@ function WidgetCard({ meta, size, editing, chartType, onChartType, onExpand, onH
               <>
                 <div className="flex rounded-md border overflow-hidden">
                   {SIZES.map((s) => (
-                    <button key={s.id} title={s.title} onClick={() => onSize(s.id)} className={`px-1.5 py-0.5 text-[11px] ${size === s.id ? "text-white" : "text-gray-500 hover:bg-gray-50 bg-white"}`} style={size === s.id ? { background: "var(--accent)" } : undefined}>{s.label}</button>
+                    <button key={s.id} title={s.title} onClick={() => onSize(s.id)} className={`px-1.5 py-0.5 text-[0.6875rem] ${size === s.id ? "text-white" : "text-gray-500 hover:bg-gray-50 bg-white"}`} style={size === s.id ? { background: "var(--accent)" } : undefined}>{s.label}</button>
                   ))}
                 </div>
                 <button className="p-1 rounded hover:bg-red-50 text-gray-400 hover:text-red-600" title="Hide widget" onClick={onHide}><X className="h-4 w-4" /></button>

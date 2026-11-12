@@ -851,7 +851,7 @@ const filteredLicenses = effectiveFilterProductId && effectiveFilterProductId !=
               <button
                 onClick={handleSave}
                 className="px-4 py-2 rounded-xl text-sm font-semibold transition-all"
-                style={{ background: T.blue, color: T.white, boxShadow: "0 4px 14px -4px rgba(14,165,233,0.5)" }}
+                style={{ background: T.blue, color: T.white, boxShadow: "0 4px 14px -4px color-mix(in srgb, var(--brand) 50%, transparent)" }}
               >
                 {editing ? "Save Changes" : "Create Root License"}
               </button>

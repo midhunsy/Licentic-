@@ -644,7 +644,7 @@ const handleAlertNavigate = () => {
                               border: `1px solid ${allocatorColors.border}`,
                               borderRadius: "4px",
                               padding: "1px 6px",
-                              fontSize: "11px",
+                              fontSize: "0.6875rem",
                               fontWeight: 600,
                               display: "inline-block",
                               lineHeight: "1.4",
@@ -843,7 +843,7 @@ const handleAlertNavigate = () => {
 
       {/* ── Search & Filters — FlatCard (no tilt) ── */}
       <FlatCard className="overflow-hidden">
-        <div className="absolute top-0 left-0 w-full h-1 rounded-t-2xl" style={{ background: T.indigo }} />
+        <div className="absolute top-0 left-0 w-full h-1 rounded-t-2xl" style={{ background: T.blue }} />
         <div className="p-6 space-y-6">
           {/* Search */}
           <div className="relative">
@@ -869,7 +869,7 @@ const handleAlertNavigate = () => {
           {/* Filter header */}
           <div className="flex items-center justify-between pb-4" style={{ borderBottom: `1px solid ${T.border}` }}>
             <div className="flex items-center gap-3">
-              <SlidersHorizontal className="w-5 h-5" style={{ color: T.indigo }} />
+              <SlidersHorizontal className="w-5 h-5" style={{ color: T.blue }} />
               <span className="text-base font-semibold" style={{ color: T.textDark }}>Filters</span>
               {isAnyFilterActive() && (
                 <Pill bg={T.skyBg} color={T.blue} border={T.border}>

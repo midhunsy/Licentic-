@@ -35,9 +35,9 @@ const Pill = ({ children, bg, color, borderColor, icon: Icon }) => (
 // Each stat card filters the list by its role
 const STAT_THEMES = [
   { bg: "linear-gradient(135deg, var(--brand-500) 0%, var(--brand-700) 100%)", icon: Users,      label: "Total Users",      role: "all" },
-  { bg: "linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%)", icon: Users,      label: "Distributors",     role: "distributor" },
-  { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: UserCheck,  label: "Channel Partners", role: "channel_partner" },
-  { bg: "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)", icon: Users,      label: "Customers",        role: "customer" },
+  { bg: "linear-gradient(135deg, var(--chart-2) 0%, color-mix(in srgb, var(--chart-2) 78%, black) 100%)", icon: Users,      label: "Distributors",     role: "distributor" },
+  { bg: "linear-gradient(135deg, var(--chart-3) 0%, color-mix(in srgb, var(--chart-3) 78%, black) 100%)", icon: UserCheck,  label: "Channel Partners", role: "channel_partner" },
+  { bg: "linear-gradient(135deg, var(--chart-4) 0%, color-mix(in srgb, var(--chart-4) 78%, black) 100%)", icon: Users,      label: "Customers",        role: "customer" },
 ];
 
 const ROLE_STYLE = {
@@ -574,7 +574,7 @@ const UserManagement = () => {
                   border: `1px solid ${T.border}`,
                   borderRadius: 12,
                   color: T.textDark,
-                  fontSize: 14,
+                  fontSize: "0.875rem",
                 }}
               />
             </div>
@@ -636,7 +636,7 @@ const UserManagement = () => {
                 <tr style={{ background: T.skyBg }}>
                   <th
                     onClick={() => handleSort("name")}
-                    className="px-6 py-3.5 text-left text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                    className="px-6 py-3.5 text-left text-[0.6875rem] font-bold uppercase tracking-wider cursor-pointer transition-colors"
                     style={{ color: T.textMid, borderBottom: `2px solid ${T.border}` }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = T.offWhite; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
@@ -648,7 +648,7 @@ const UserManagement = () => {
                   </th>
                   <th
                     onClick={() => handleSort("email")}
-                    className="px-6 py-3.5 text-left text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                    className="px-6 py-3.5 text-left text-[0.6875rem] font-bold uppercase tracking-wider cursor-pointer transition-colors"
                     style={{ color: T.textMid, borderBottom: `2px solid ${T.border}` }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = T.offWhite; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
@@ -660,7 +660,7 @@ const UserManagement = () => {
                   </th>
                   <th
                     onClick={() => handleSort("role")}
-                    className="px-6 py-3.5 text-left text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                    className="px-6 py-3.5 text-left text-[0.6875rem] font-bold uppercase tracking-wider cursor-pointer transition-colors"
                     style={{ color: T.textMid, borderBottom: `2px solid ${T.border}` }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = T.offWhite; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
@@ -672,7 +672,7 @@ const UserManagement = () => {
                   </th>
                   <th
                     onClick={() => handleSort("createdAt")}
-                    className="px-6 py-3.5 text-left text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                    className="px-6 py-3.5 text-left text-[0.6875rem] font-bold uppercase tracking-wider cursor-pointer transition-colors"
                     style={{ color: T.textMid, borderBottom: `2px solid ${T.border}` }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = T.offWhite; }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
@@ -684,14 +684,14 @@ const UserManagement = () => {
                   </th>
                   {activeTab === "deactivated" && (
                     <th
-                      className="px-6 py-3.5 text-left text-[11px] font-bold uppercase tracking-wider"
+                      className="px-6 py-3.5 text-left text-[0.6875rem] font-bold uppercase tracking-wider"
                       style={{ color: T.textMid, borderBottom: `2px solid ${T.border}` }}
                     >
                       By
                     </th>
                   )}
                   <th
-                    className="px-6 py-3.5 text-center text-[11px] font-bold uppercase tracking-wider"
+                    className="px-6 py-3.5 text-center text-[0.6875rem] font-bold uppercase tracking-wider"
                     style={{ color: T.textMid, borderBottom: `2px solid ${T.border}` }}
                   >
                     Actions

@@ -160,7 +160,7 @@ const AlertItem = ({ alert, onMarkRead, onNavigate }) => {
           width: 36, height: 36, borderRadius: "50%", flexShrink: 0,
           background: roleColor.bg, border: `1.5px solid ${roleColor.border}`,
           display: "flex", alignItems: "center", justifyContent: "center",
-          fontSize: 12, fontWeight: 700, color: roleColor.color,
+          fontSize: "0.75rem", fontWeight: 700, color: roleColor.color,
         }}>
           {initials}
         </div>
@@ -168,17 +168,17 @@ const AlertItem = ({ alert, onMarkRead, onNavigate }) => {
         <div style={{ flex: 1, minWidth: 0 }}>
           {/* Top row */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: config.accent }}>
+            <span style={{ fontSize: "0.75rem", fontWeight: 700, color: config.accent }}>
               {config.label}
             </span>
-            <span style={{ fontSize: 10, color: T.textLight, whiteSpace: "nowrap", marginLeft: 8, display: "flex", alignItems: "center", gap: 3 }}>
+            <span style={{ fontSize: "0.625rem", color: T.textLight, whiteSpace: "nowrap", marginLeft: 8, display: "flex", alignItems: "center", gap: 3 }}>
               <Clock style={{ width: 9, height: 9 }} />
               {timeAgo(alert.allocatedAt)}
             </span>
           </div>
 
           {/* Message */}
-          <p style={{ fontSize: 12, color: T.textMid, lineHeight: 1.55, margin: "0 0 8px 0" }}>
+          <p style={{ fontSize: "0.75rem", color: T.textMid, lineHeight: 1.55, margin: "0 0 8px 0" }}>
             {config.getMessage(normalizedAlert)}
           </p>
 
@@ -186,7 +186,7 @@ const AlertItem = ({ alert, onMarkRead, onNavigate }) => {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", gap: 5 }}>
               <span style={{
-                fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 20,
+                fontSize: "0.625rem", fontWeight: 600, padding: "2px 8px", borderRadius: 20,
                 background: roleColor.bg, color: roleColor.color, border: `1px solid ${roleColor.border}`,
                 display: "inline-flex", alignItems: "center", gap: 3,
               }}>
@@ -194,7 +194,7 @@ const AlertItem = ({ alert, onMarkRead, onNavigate }) => {
                 {allocatorRoleLabel}
               </span>
               <span style={{
-                fontSize: 10, fontWeight: 500, padding: "2px 8px", borderRadius: 20,
+                fontSize: "0.625rem", fontWeight: 500, padding: "2px 8px", borderRadius: 20,
                 background: T.offWhite, color: T.textMid, border: `1px solid ${T.border}`,
               }}>
                 {alert.units} unit{alert.units !== 1 ? "s" : ""}
@@ -203,7 +203,7 @@ const AlertItem = ({ alert, onMarkRead, onNavigate }) => {
             <button
               onClick={e => { e.stopPropagation(); onMarkRead(alert.licenseId); }}
               style={{
-                fontSize: 10, color: T.blue, background: T.skyBg,
+                fontSize: "0.625rem", color: T.blue, background: T.skyBg,
                 border: `1px solid ${T.border}`, borderRadius: 6,
                 padding: "3px 10px", cursor: "pointer", fontWeight: 600,
               }}
@@ -269,7 +269,7 @@ const AlertBell = ({ onNavigateToHierarchy, userRole = "company" }) => {
           <span style={{
             position: "absolute", top: -6, right: -6,
             background: T.red, color: "#fff",
-            fontSize: 9, fontWeight: 800,
+            fontSize: "0.5625rem", fontWeight: 800,
             minWidth: 18, height: 18, borderRadius: 9,
             display: "flex", alignItems: "center", justifyContent: "center",
             border: `2px solid ${T.navy}`, padding: "0 3px",
@@ -298,13 +298,13 @@ const AlertBell = ({ onNavigateToHierarchy, userRole = "company" }) => {
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <BellRing style={{ width: 16, height: 16, color: "#fff" }} />
-              <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>
+              <span style={{ fontSize: "0.875rem", fontWeight: 700, color: "#fff" }}>
                 {userRole === "distributor" ? "Downstream Activity" : "Partner Allocations"}
               </span>
               {unreadCount > 0 && (
                 <span style={{
                   background: T.red, color: "#fff",
-                  fontSize: 10, fontWeight: 800,
+                  fontSize: "0.625rem", fontWeight: 800,
                   padding: "1px 7px", borderRadius: 20,
                 }}>
                   {unreadCount} new
@@ -316,7 +316,7 @@ const AlertBell = ({ onNavigateToHierarchy, userRole = "company" }) => {
                 <button
                   onClick={markAllRead}
                   style={{
-                    fontSize: 11, color: "rgba(255,255,255,0.8)",
+                    fontSize: "0.6875rem", color: "rgba(255,255,255,0.8)",
                     background: "rgba(255,255,255,0.12)",
                     border: "1px solid rgba(255,255,255,0.2)",
                     borderRadius: 6, padding: "4px 10px", cursor: "pointer",
@@ -345,7 +345,7 @@ const AlertBell = ({ onNavigateToHierarchy, userRole = "company" }) => {
             {loading ? (
               <div style={{ padding: 40, display: "flex", alignItems: "center", justifyContent: "center", gap: 10, color: T.textMid }}>
                 <Loader2 style={{ width: 18, height: 18, animation: "spin 1s linear infinite" }} />
-                <span style={{ fontSize: 13 }}>Loading alerts...</span>
+                <span style={{ fontSize: "0.8125rem" }}>Loading alerts...</span>
               </div>
             ) : alerts.length === 0 || unreadAlerts.length === 0 ? (
               <div style={{ padding: 40, textAlign: "center" }}>
@@ -356,10 +356,10 @@ const AlertBell = ({ onNavigateToHierarchy, userRole = "company" }) => {
                 }}>
                   <Bell style={{ width: 22, height: 22, color: T.textLight }} />
                 </div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: T.textDark, marginBottom: 4 }}>
+                <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: T.textDark, marginBottom: 4 }}>
                   All caught up!
                 </div>
-                <div style={{ fontSize: 11, color: T.textMid }}>
+                <div style={{ fontSize: "0.6875rem", color: T.textMid }}>
                   {alerts.length === 0 ? "No activity yet" : "No unread notifications"}
                 </div>
               </div>
@@ -386,7 +386,7 @@ const AlertBell = ({ onNavigateToHierarchy, userRole = "company" }) => {
               <button
                 onClick={() => { closeDropdown(); onNavigateToHierarchy && onNavigateToHierarchy(null); }}
                 style={{
-                  fontSize: 12, color: T.blue, background: "none",
+                  fontSize: "0.75rem", color: T.blue, background: "none",
                   border: "none", cursor: "pointer", fontWeight: 700,
                   display: "flex", alignItems: "center", gap: 4,
                 }}

@@ -9,7 +9,7 @@ export default function ActiveProductFilter() {
   if (!selectedProduct) return null;
   
   return (
-    <div className="mb-4 p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-lg shadow-sm">
+    <div className="mb-4 p-4 bg-gradient-to-r from-sky-50 to-sky-100 border border-blue-200 rounded-lg shadow-sm">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0">

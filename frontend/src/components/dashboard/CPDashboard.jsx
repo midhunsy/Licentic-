@@ -126,7 +126,7 @@ const DateRangePicker = ({ startDate, endDate, onDateChange, onClose, onClearFil
               style={{
                 background: localStartDate && localEndDate ? T.blue : T.border,
                 color: localStartDate && localEndDate ? T.white : T.textLight,
-                boxShadow: localStartDate && localEndDate ? "0 4px 14px rgba(14,165,233,0.4)" : "none",
+                boxShadow: localStartDate && localEndDate ? "0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent)" : "none",
                 cursor: localStartDate && localEndDate ? "pointer" : "not-allowed",
               }}
             >
@@ -172,7 +172,7 @@ const EnhancedStatsCard = ({ title, value, subtitle, icon: Icon, color, trend, t
   const palette = {
     cyan:   { solid: T.cyan, bg: "#ecfeff", glow: "rgba(34,211,238,0.25)" },
     green:  { solid: "#10b981", bg: "#ecfdf5", glow: "rgba(16,185,129,0.25)" },
-    blue:   { solid: T.blue, bg: T.skyBg, glow: "rgba(14,165,233,0.25)" },
+    blue:   { solid: T.blue, bg: T.skyBg, glow: "color-mix(in srgb, var(--brand) 25%, transparent)" },
     orange: { solid: "#f59e0b", bg: "#fffbeb", glow: "rgba(245,158,11,0.25)" },
   };
   const p = palette[color] || palette.blue;
@@ -685,7 +685,7 @@ const ProductDetailModal = ({ product, onClose, licenses }) => {
           <button
             onClick={onClose}
             className="rounded-xl px-6 py-2.5 text-sm font-bold text-white transition-all"
-            style={{ background: T.blue, boxShadow: "0 4px 14px rgba(14,165,233,0.4)" }}
+            style={{ background: T.blue, boxShadow: "0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent)" }}
           >
             Close
           </button>
@@ -931,7 +931,7 @@ export default function ChannelPartnerDashboard({ user }) {
               <button
                 onClick={() => setShowExportMenu(!showExportMenu)}
                 className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white transition-all"
-                style={{ background: T.blue, boxShadow: `0 4px 14px rgba(14,165,233,0.4)` }}
+                style={{ background: T.blue, boxShadow: `0 4px 14px color-mix(in srgb, var(--brand) 40%, transparent)` }}
               >
                 <Download className="h-4 w-4" />
                 Export Report

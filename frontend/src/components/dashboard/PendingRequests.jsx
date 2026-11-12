@@ -63,7 +63,7 @@ const STAT_THEMES = [
   { bg: "linear-gradient(135deg, #EF4444 0%, #DC2626 100%)", icon: Ban,        label: "Suspension" },
   { bg: "linear-gradient(135deg, #10B981 0%, #059669 100%)", icon: RotateCcw,  label: "Reactivation" },
   { bg: "linear-gradient(135deg, var(--brand-800) 0%, var(--brand-600) 100%)", icon: User,       label: "Distributors" },
-  { bg: "linear-gradient(135deg, #22D3EE 0%, #06B6D4 100%)", icon: User,       label: "Channel Partners" },
+  { bg: "linear-gradient(135deg, var(--chart-3) 0%, color-mix(in srgb, var(--chart-3) 78%, black) 100%)", icon: User,       label: "Channel Partners" },
 ];
 
 export default function PendingRequests() {
@@ -374,7 +374,7 @@ export default function PendingRequests() {
                 border: `1px solid ${T.border}`,
                 borderRadius: 12,
                 color: T.textDark,
-                fontSize: 14,
+                fontSize: "0.875rem",
                 outline: "none",
                 cursor: "pointer"
               }}
@@ -394,7 +394,7 @@ export default function PendingRequests() {
                 border: `1px solid ${T.border}`,
                 borderRadius: 12,
                 color: T.textDark,
-                fontSize: 14,
+                fontSize: "0.875rem",
                 outline: "none",
                 cursor: "pointer"
               }}
@@ -493,7 +493,7 @@ export default function PendingRequests() {
                     <th
                       key={col.field}
                       onClick={() => handleSort(col.field)}
-                      className="px-6 py-3.5 text-left text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                      className="px-6 py-3.5 text-left text-[0.6875rem] font-bold uppercase tracking-wider cursor-pointer transition-colors"
                       style={{ color: T.textMid, borderBottom: `2px solid ${T.border}` }}
                       onMouseEnter={(e) => { e.currentTarget.style.background = T.offWhite; }}
                       onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
@@ -505,7 +505,7 @@ export default function PendingRequests() {
                     </th>
                   ))}
                   <th
-                    className="px-6 py-3.5 text-center text-[11px] font-bold uppercase tracking-wider"
+                    className="px-6 py-3.5 text-center text-[0.6875rem] font-bold uppercase tracking-wider"
                     style={{ color: T.textMid, borderBottom: `2px solid ${T.border}` }}
                   >
                     Actions
@@ -598,7 +598,7 @@ export default function PendingRequests() {
                           style={{
                             background: T.blue,
                             color: T.white,
-                            boxShadow: "0 2px 8px rgba(14,165,233,0.35)",
+                            boxShadow: "0 2px 8px color-mix(in srgb, var(--brand) 35%, transparent)",
                             cursor: "pointer",
                           }}
                           onMouseEnter={(e) => {
@@ -718,7 +718,7 @@ export default function PendingRequests() {
 
               {/* Requester */}
               <div className="rounded-xl p-4" style={{ background: T.skyBg, border: `1px solid ${T.border}` }}>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider mb-3" style={{ color: T.textMid }}>
+                <h3 className="text-[0.6875rem] font-bold uppercase tracking-wider mb-3" style={{ color: T.textMid }}>
                   Requested By
                 </h3>
                 <div className="space-y-2">
@@ -742,7 +742,7 @@ export default function PendingRequests() {
 
               {/* Customer */}
               <div className="rounded-xl p-4" style={{ background: T.skyBg, border: `1px solid ${T.border}` }}>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider mb-3" style={{ color: T.textMid }}>
+                <h3 className="text-[0.6875rem] font-bold uppercase tracking-wider mb-3" style={{ color: T.textMid }}>
                   Customer (License Owner)
                 </h3>
                 <div className="space-y-2">
@@ -763,7 +763,7 @@ export default function PendingRequests() {
 
               {/* License */}
               <div className="rounded-xl p-4" style={{ background: T.skyBg, border: `1px solid ${T.border}` }}>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider mb-3" style={{ color: T.textMid }}>
+                <h3 className="text-[0.6875rem] font-bold uppercase tracking-wider mb-3" style={{ color: T.textMid }}>
                   License Details
                 </h3>
                 <div className="grid grid-cols-2 gap-3">
@@ -785,7 +785,7 @@ export default function PendingRequests() {
               {/* Suspension reason */}
               {viewDialog.request.requestType === "suspension" && viewDialog.request.reason && (
                 <div className="rounded-xl p-4" style={{ background: "#FEF2F2", border: "1px solid #FECACA" }}>
-                  <h3 className="text-[11px] font-bold uppercase tracking-wider mb-2" style={{ color: "#991B1B" }}>
+                  <h3 className="text-[0.6875rem] font-bold uppercase tracking-wider mb-2" style={{ color: "#991B1B" }}>
                     Reason for Suspension
                   </h3>
                   <p className="text-sm" style={{ color: "#B91C1C" }}>{viewDialog.request.reason}</p>
@@ -796,7 +796,7 @@ export default function PendingRequests() {
               {viewDialog.request.requestType === "reactivation" &&
                 viewDialog.request.licenseId?.suspensionReason && (
                   <div className="rounded-xl p-4" style={{ background: "#FFFBEB", border: "1px solid #FDE68A" }}>
-                    <h3 className="text-[11px] font-bold uppercase tracking-wider mb-2" style={{ color: "#92400E" }}>
+                    <h3 className="text-[0.6875rem] font-bold uppercase tracking-wider mb-2" style={{ color: "#92400E" }}>
                       Current Suspension Reason
                     </h3>
                     <p className="text-sm" style={{ color: "#A16207" }}>

@@ -162,7 +162,7 @@ const STAT_CARDS = [
   { key: "customers", label: "Total Customers",    Icon: Building, accent: T.green, bg: T.greenSoft },
   { key: "active",    label: "Active Licenses",    Icon: Key,      accent: T.amber, bg: T.amberSoft },
   { key: "suspended", label: "Suspended Licenses", Icon: Ban,      accent: T.red,   bg: T.redSoft },
-  { key: "products",  label: "Total Products",     Icon: Package,  accent: T.cyan,  bg: "#E0F7FA" },
+  { key: "products",  label: "Total Products",     Icon: Package,  accent: T.cyan,  bg: "var(--brand-50)" },
 ];
 
 // ============================================================
@@ -199,7 +199,7 @@ const FeatureDialog = ({ featureDialog, setFeatureDialog, getFeatureDisplayName,
         className="p-0 overflow-hidden rounded-3xl sm:max-w-md"
         style={{
           border: "none",
-          boxShadow: "0 40px 100px -20px rgba(27,58,92,0.45), 0 0 0 1px rgba(14,165,233,0.12)",
+          boxShadow: "0 40px 100px -20px rgba(27,58,92,0.45), 0 0 0 1px color-mix(in srgb, var(--brand) 12%, transparent)",
           maxHeight: "90vh",
           display: "flex",
           flexDirection: "column",
@@ -244,7 +244,7 @@ const FeatureDialog = ({ featureDialog, setFeatureDialog, getFeatureDisplayName,
                 </div>
               </div>
             ) : (
-              <div style={{ width:80, height:80, borderRadius:"50%", background:"rgba(14,165,233,0.15)", border:"2px solid rgba(14,165,233,0.3)", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+              <div style={{ width:80, height:80, borderRadius:"50%", background:"color-mix(in srgb, var(--brand) 15%, transparent)", border:"2px solid color-mix(in srgb, var(--brand) 30%, transparent)", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
                 <span style={{ fontSize:24, fontWeight:900, color:T.white }}>
                   <CountUp to={count} />
                 </span>
@@ -265,7 +265,7 @@ const FeatureDialog = ({ featureDialog, setFeatureDialog, getFeatureDisplayName,
                   {[
                     { label:"USED", val: fmtVal(current), bg: accentSoft, color: accentDark, border: accentBorder },
                     { label:"FREE", val: fmtVal(available), bg: "rgba(255,255,255,0.08)", color: T.white, border: "rgba(255,255,255,0.12)" },
-                    { label:"LIMIT", val: fmtVal(max), bg: "rgba(14,165,233,0.15)", color: T.cyan, border: "rgba(14,165,233,0.25)" },
+                    { label:"LIMIT", val: fmtVal(max), bg: "color-mix(in srgb, var(--brand) 15%, transparent)", color: T.cyan, border: "color-mix(in srgb, var(--brand) 25%, transparent)" },
                   ].map(s => (
                     <div key={s.label} style={{ padding:"6px 10px", borderRadius:10, background:s.bg, border:`1px solid ${s.border}`, textAlign:"center", minWidth:52 }}>
                       <div style={{ fontSize:8, fontWeight:700, color:s.color, opacity:0.7, letterSpacing:"0.06em", marginBottom:2 }}>{s.label}</div>
@@ -278,7 +278,7 @@ const FeatureDialog = ({ featureDialog, setFeatureDialog, getFeatureDisplayName,
                 <div style={{ display:"flex", gap:8 }}>
                   {[
                     { label:"COUNT", val: count, bg: "rgba(255,255,255,0.08)", color: T.white, border: "rgba(255,255,255,0.12)" },
-                    { label:"SHARE", val: `${pct}%`, bg: "rgba(14,165,233,0.15)", color: T.cyan, border: "rgba(14,165,233,0.25)" },
+                    { label:"SHARE", val: `${pct}%`, bg: "color-mix(in srgb, var(--brand) 15%, transparent)", color: T.cyan, border: "color-mix(in srgb, var(--brand) 25%, transparent)" },
                   ].map(s => (
                     <div key={s.label} style={{ padding:"6px 10px", borderRadius:10, background:s.bg, border:`1px solid ${s.border}`, textAlign:"center", minWidth:60 }}>
                       <div style={{ fontSize:8, fontWeight:700, color:s.color, opacity:0.7, letterSpacing:"0.06em", marginBottom:2 }}>{s.label}</div>
@@ -862,7 +862,7 @@ const handleDismissWarning = async (licenseId) => {
         <p className="text-center mb-6 max-w-md" style={{ color: T.textMid }}>You don{"'"}t have any active license allocations at the moment.</p>
         <button onClick={() => fetchLicenseData(true)} disabled={refreshing}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all hover:scale-105 disabled:opacity-50"
-          style={{ background: T.blue, color: T.white, boxShadow: "0 4px 14px -4px rgba(14,165,233,0.5)" }}>
+          style={{ background: T.blue, color: T.white, boxShadow: "0 4px 14px -4px color-mix(in srgb, var(--brand) 50%, transparent)" }}>
           <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
           {refreshing ? "Refreshing..." : "Refresh"}
         </button>
@@ -925,7 +925,7 @@ const handleDismissWarning = async (licenseId) => {
                       <span style={{
                         position: "absolute", top: -6, right: -6,
                         background: T.amber, color: "#fff",
-                        fontSize: 9, fontWeight: 800,
+                        fontSize: "0.5625rem", fontWeight: 800,
                         minWidth: 18, height: 18, borderRadius: 9,
                         display: "flex", alignItems: "center", justifyContent: "center",
                         border: `2px solid ${T.white}`, padding: "0 3px",
@@ -952,11 +952,11 @@ const handleDismissWarning = async (licenseId) => {
                       }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                           <Clock3 style={{ width: 16, height: 16, color: "#fff" }} />
-                          <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>Expiry Alerts</span>
+                          <span style={{ fontSize: "0.875rem", fontWeight: 700, color: "#fff" }}>Expiry Alerts</span>
                           {activeWarnings.length > 0 && (
                             <span style={{
                               background: T.amber, color: "#fff",
-                              fontSize: 10, fontWeight: 800,
+                              fontSize: "0.625rem", fontWeight: 800,
                               padding: "1px 7px", borderRadius: 20,
                             }}>
                               {activeWarnings.length} expiring
@@ -986,8 +986,8 @@ const handleDismissWarning = async (licenseId) => {
                             }}>
                               <Clock3 style={{ width: 22, height: 22, color: T.textLight }} />
                             </div>
-                            <div style={{ fontSize: 13, fontWeight: 600, color: T.textDark, marginBottom: 4 }}>All clear!</div>
-                            <div style={{ fontSize: 11, color: T.textMid }}>No licenses expiring in the next 3 days</div>
+                            <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: T.textDark, marginBottom: 4 }}>All clear!</div>
+                            <div style={{ fontSize: "0.6875rem", color: T.textMid }}>No licenses expiring in the next 3 days</div>
                           </div>
                         ) : (
                           activeWarnings.map(w => (
@@ -1008,7 +1008,7 @@ const handleDismissWarning = async (licenseId) => {
                               </div>
                               <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 3 }}>
-                                  <span style={{ fontSize: 12, fontWeight: 700, color: w.daysRemaining === 1 ? "#991B1B" : "#92400E" }}>
+                                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: w.daysRemaining === 1 ? "#991B1B" : "#92400E" }}>
                                     {w.daysRemaining === 1 ? "⚠️ Expires Tomorrow" : `Expires in ${w.daysRemaining} days`}
                                   </span>
                                   <button
@@ -1023,14 +1023,14 @@ const handleDismissWarning = async (licenseId) => {
                                     <X style={{ width: 13, height: 13 }} />
                                   </button>
                                 </div>
-                                <p style={{ fontSize: 12, color: T.textMid, margin: 0, lineHeight: 1.5 }}>
+                                <p style={{ fontSize: "0.75rem", color: T.textMid, margin: 0, lineHeight: 1.5 }}>
                                   <span style={{ fontWeight: 600, color: T.textDark }}>{w.customerName}</span>
                                   {"'s "}
                                   <span style={{ fontWeight: 600, color: "#7C3AED" }}>{w.product}</span>
                                   {" — "}
                                   <span style={{ color: T.textLight }}>{w.licenseType}</span>
                                 </p>
-                                <p style={{ fontSize: 10, color: T.textLight, margin: "4px 0 0 0" }}>
+                                <p style={{ fontSize: "0.625rem", color: T.textLight, margin: "4px 0 0 0" }}>
                                   Expires: {new Date(w.expiryDate).toLocaleDateString()}
                                 </p>
                               </div>
@@ -1055,7 +1055,7 @@ const handleDismissWarning = async (licenseId) => {
                               setExpiryDropdownOpen(false);
                             }}
                             style={{
-                              fontSize: 12, color: T.textMid, background: "none",
+                              fontSize: "0.75rem", color: T.textMid, background: "none",
                               border: "none", cursor: "pointer", fontWeight: 600,
                               display: "flex", alignItems: "center", gap: 4,
                             }}
@@ -1834,7 +1834,7 @@ const handleDismissWarning = async (licenseId) => {
                 onClick={handleEnterpriseSubmit}
                 disabled={enterpriseDialog.saving}
                 className="px-5 py-2 rounded-xl text-sm font-semibold transition-all hover:scale-105 disabled:opacity-50"
-                style={{ background: "#7C3AED", color: T.white, boxShadow: "0 4px 14px -4px rgba(124,58,237,0.5)" }}
+                style={{ background: "#7C3AED", color: T.white, boxShadow: "0 4px 14px -4px color-mix(in srgb, var(--brand) 50%, transparent)" }}
               >
                 {enterpriseDialog.saving ? "Saving..." : "Save Customization"}
               </button>
