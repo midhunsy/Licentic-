@@ -11,7 +11,7 @@
 import Transaction from "../models/transaction.model.js";
 import License from "../models/license.model.js";
 import { WalletSettings, Wallet, WalletEntry } from "../models/wallet.model.js";
-import { withGst, round2, toPaise } from "./pricing.service.js";
+import { withGst, round2, toPaise, priceForCycle } from "./pricing.service.js";
 import { withoutTenantScope } from "../utils/tenantPlugin.js";
 import { issueInvoice } from "./gst.service.js";
 import ApiError from "../utils/ApiError.js";
@@ -26,6 +26,9 @@ export const DEFAULT_SETTINGS = {
   reversalDays: 3,
   lowBalance: 5000,
   partnerTerms: [],
+  cpFunding: "distributor",
+  volumeTiers: [],
+  bonusMonths: { monthly: 0, quarterly: 0, "half-yearly": 0, yearly: 0 },
 };
 
 const sameId = (a, b) => String(a?._id || a || "") === String(b?._id || b || "");
@@ -34,7 +37,14 @@ const rupees = (paise) => round2((paise || 0) / 100);
 export const getWalletSettings = async (tenantId) => {
   const doc = await withoutTenantScope(() => WalletSettings.findOne({ tenantId }).lean());
   return doc
-    ? { ...DEFAULT_SETTINGS, ...doc, defaultDiscount: { ...DEFAULT_SETTINGS.defaultDiscount, ...doc.defaultDiscount } }
+    ? {
+        ...DEFAULT_SETTINGS,
+        ...doc,
+        defaultDiscount: { ...DEFAULT_SETTINGS.defaultDiscount, ...doc.defaultDiscount },
+        bonusMonths: { ...DEFAULT_SETTINGS.bonusMonths, ...(doc.bonusMonths || {}) },
+        volumeTiers: doc.volumeTiers || [],
+        cpFunding: doc.cpFunding || DEFAULT_SETTINGS.cpFunding,
+      }
     : { ...DEFAULT_SETTINGS, tenantId };
 };
 
@@ -47,6 +57,41 @@ export const discountFor = (settings, partner) => {
 };
 
 export const creditLimitFor = (settings, partnerId) => Number(termsFor(settings, partnerId)?.creditLimit) || 0;
+
+/** A channel partner under a distributor gets credit from that distributor (unless the organization says otherwise). */
+export const fundedByDistributor = (settings, partner) =>
+  partner?.role === "channel_partner" && !!partner.parentDistributor && settings.cpFunding !== "direct";
+
+/**
+ * A channel partner's discount on credit from their distributor: what the distributor set for them,
+ * else the organization's channel-partner rate; never above the distributor's own discount, so the
+ * distributor never sells credit below what it cost them.
+ */
+export const cpDiscountFromDistributor = (settings, distributor, cpWallet) => {
+  const ceiling = discountFor(settings, distributor);
+  const own = cpWallet?.discountFromDistributor;
+  const wanted = typeof own === "number" ? own : Number(settings.defaultDiscount?.channel_partner) || 0;
+  return Math.min(wanted, ceiling);
+};
+
+/** The volume discount for activating this many users at once (the best tier reached). */
+export const volumeDiscountFor = (settings, users) =>
+  (settings.volumeTiers || []).reduce((best, t) => (users >= t.minUsers && t.discount > best ? t.discount : best), 0);
+
+/**
+ * What an activation takes from a wallet: the plan's list price for that many users and billing
+ * cycle, less any volume discount. Bonus months come with it for free.
+ */
+export const priceActivation = ({ settings, plan, billingCycle, users, planUsers }) => {
+  const list = priceForCycle(plan, billingCycle, users).subtotal;
+  const volumeDiscount = users > planUsers ? volumeDiscountFor(settings, users) : 0;
+  return {
+    list,
+    volumeDiscount,
+    amount: round2(list * (1 - volumeDiscount / 100)),
+    bonusMonths: Number(settings.bonusMonths?.[billingCycle]) || 0,
+  };
+};
 
 export const canUseWallet = (settings, partnerId) =>
   !!settings.enabled && (settings.scope !== "selected" || (settings.partnerIds || []).some((id) => sameId(id, partnerId)));

@@ -820,6 +820,114 @@ const run = async () => {
   const fbAnon = await call("GET", "/api/feedback");
   check("Feedback: the list needs a sign-in (401)", fbAnon.status === 401, `got ${fbAnon.status}`);
 
+  // ---------------------------------------------------------------- BULK IMPORT
+  const bulk = (type, rows, { run = false, invites = false, token = companyToken } = {}) =>
+    call("POST", `/api/bulk/${type}/${run ? "import" : "preview"}`, { token, body: { rows, sendInvites: invites } });
+  const bm = (n) => `bulk${n}${stamp}@example.com`;
+  const statusesOf = (r) => (r.json?.results || []).map((x) => x.status).join(",");
+
+  // Customers: headings as people type them, and every kind of problem
+  const custRows = [
+    { Name: "Bulk One", "Email Address": bm(1), Company: "Bulk One Traders", GSTIN: "27AAPFU0939F1ZV" },
+    { name: "Bulk Two", email: bm(2), state: "Karnataka" },
+    { name: "Already Here", email: custEmail },
+    { name: "Bad Email", email: "not-an-email" },
+    { name: "Ab", email: bm(3) },
+    { name: "Bad Gst", email: bm(4), gstin: "123" },
+    { name: "Bad State", email: bm(5), state: "Atlantis" },
+    { name: "Twice", email: bm(1) },
+  ];
+  const cPrev = await bulk("customers", custRows);
+  check(
+    "Bulk: customer preview marks every row (ready, already there, each error)",
+    cPrev.status === 200 && statusesOf(cPrev) === "ready,ready,exists,error,error,error,error,error" && cPrev.json.summary.ready === 2 && cPrev.json.summary.exists === 1 && cPrev.json.summary.errors === 5,
+    `got ${cPrev.status}: ${statusesOf(cPrev)} ${JSON.stringify(cPrev.json?.summary)}`
+  );
+  const cMsgs = (cPrev.json?.results || []).map((x) => x.message).join(" | ");
+  check(
+    "Bulk: errors say what is wrong, with spreadsheet row numbers",
+    /isn't an email address/.test(cMsgs) && /at least 3 characters/.test(cMsgs) && /GSTIN "123" isn't valid/.test(cMsgs) && /state "Atlantis"/.test(cMsgs) && /same email is on row 2/.test(cMsgs) && cPrev.json.results[0].row === 2,
+    cMsgs.slice(0, 300)
+  );
+  const cPrev2 = await bulk("customers", custRows.slice(0, 1));
+  check("Bulk: a preview saves nothing", statusesOf(cPrev2) === "ready", statusesOf(cPrev2));
+  const cImp = await bulk("customers", custRows, { run: true });
+  check(
+    "Bulk: customer import adds the good rows and skips the rest",
+    cImp.status === 200 && statusesOf(cImp) === "done,done,exists,error,error,error,error,error" && cImp.json.summary.done === 2,
+    `got ${cImp.status}: ${statusesOf(cImp)}`
+  );
+  const cAgain = await bulk("customers", custRows.slice(0, 2));
+  check("Bulk: importing the same file again changes nothing", statusesOf(cAgain) === "exists,exists", statusesOf(cAgain));
+
+  const exp = await fetch(`${BASE}/api/bulk/customers/export`, { headers: { Authorization: `Bearer ${companyToken}` } });
+  const expText = await exp.text();
+  const expLine = expText.split(/\r?\n/).find((l) => l.includes(bm(1))) || "";
+  check(
+    "Bulk: customer export uses the template's columns and has the imported details",
+    exp.status === 200 && /text\/csv/.test(exp.headers.get("content-type") || "") && expText.replace(/^﻿/, "").startsWith("name,email,organization,gstin,state") &&
+      expLine.includes("Bulk One Traders") && expLine.includes("27AAPFU0939F1ZV") && expLine.includes("Maharashtra"),
+    expLine.slice(0, 200)
+  );
+
+  // Partners: the organization only; a channel partner may sit under a distributor added just above
+  const pDist = await bulk("partners", [{ name: "Bulk Dist", email: bm("d"), role: "distributor" }], { token: distToken });
+  check("Bulk: only the organization imports partners (403)", pDist.status === 403, `got ${pDist.status}`);
+  const pRows = [
+    { name: "Bulk Dist", email: bm("d"), role: "distributor", state: "Delhi" },
+    { name: "Bulk CP", email: bm("c"), role: "Channel Partner", distributor_email: bm("d") },
+    { name: "Bad Role", email: bm("x"), role: "reseller-king" },
+    { name: "Lost CP", email: bm("y"), role: "channel partner", distributor_email: `nobody${stamp}@example.com` },
+  ];
+  const pPrev = await bulk("partners", pRows);
+  check("Bulk: partner preview accepts a channel partner under a distributor on an earlier row", statusesOf(pPrev) === "ready,ready,error,error", `${statusesOf(pPrev)} ${JSON.stringify(pPrev.json?.results?.map((x) => x.message))}`);
+  const pImp = await bulk("partners", pRows, { run: true });
+  check("Bulk: partner import adds the distributor, then the channel partner under them", statusesOf(pImp) === "done,done,error,error", statusesOf(pImp));
+  const bulkCp = (await call("GET", "/api/user/role-users", { token: companyToken })).json?.users?.find((u) => u.email === bm("c"));
+  check("Bulk: the imported channel partner can receive licenses", bulkCp?.role === "channel_partner", JSON.stringify(bulkCp));
+
+  // Allocations: by product name or code, with a new customer created on the way
+  const gtCode = p1.json?.product?.productId;
+  const aRows = [
+    { email: bm(1), product: "GeoTrack", plan: "Professional", billing_period: "Yearly" },
+    { email: bm(6), name: "Bulk Six", product: gtCode, plan: "professional", billing: "12 months" },
+    { email: bm(2), product: "GeoTrack", plan: "Professional", units: "2" },
+    { email: bm(7), product: "GeoTrack", plan: "Professional" },
+    { email: bm(2), product: "NoSuchProduct", plan: "X" },
+    { email: bm(2), product: "GeoTrack", plan: "Gold" },
+    { email: bm(2), product: "GeoTrack", plan: "Starter" },
+    { email: bm("c"), product: "GeoTrack", plan: "Professional", units: "500" },
+    { email: bm(2), product: "GeoTrack", plan: "Professional", billing: "fortnightly" },
+  ];
+  const aPrev = await bulk("allocations", aRows);
+  const aMsgs = (aPrev.json?.results || []).map((x) => x.message);
+  check(
+    "Bulk: allocation preview checks people, product, plan, stock and units",
+    statusesOf(aPrev) === "ready,ready,error,error,error,error,error,error,error" &&
+      /new customer/.test(aMsgs[1]) && /exactly 1 unit/.test(aMsgs[2]) && /add a name column/.test(aMsgs[3]) && /no product/.test(aMsgs[4]) &&
+      /no plan "Gold"/.test(aMsgs[5]) && /no GeoTrack Starter pool/.test(aMsgs[6]) && /not enough/.test(aMsgs[7]) && /billing period/.test(aMsgs[8]),
+    `${statusesOf(aPrev)} ${JSON.stringify(aMsgs)}`
+  );
+  const aImp = await bulk("allocations", aRows, { run: true });
+  check("Bulk: allocation import allocates the good rows, one transaction each", statusesOf(aImp) === "done,done,error,error,error,error,error,error,error", `${statusesOf(aImp)} ${JSON.stringify(aImp.json?.results?.slice(0, 2))}`);
+  const newCust = (await call("GET", "/api/user/role-users", { token: companyToken })).json?.users?.find((u) => u.email === bm(6));
+  check("Bulk: a new email with a name became a customer", newCust?.role === "customer", JSON.stringify(newCust));
+  const aQueue = await bulk("allocations", [{ email: bm(1), product: "GeoTrack", plan: "Professional" }], { run: true });
+  check("Bulk: the same plan again is queued after the current license", aQueue.json?.results?.[0]?.status === "done" && /queued/.test(aQueue.json?.results?.[0]?.message || ""), JSON.stringify(aQueue.json?.results));
+
+  // Who may import, and file size
+  const bulkCust = await bulk("customers", custRows.slice(0, 1), { token: custToken });
+  check("Bulk: customers can't import (403)", bulkCust.status === 403, `got ${bulkCust.status}`);
+  const bigRows = Array.from({ length: 900 }, (_, i) => ({ name: `Big Row ${i}`, email: `big${i}x${stamp}@example.com`, organization: `Organization number ${i} with a long trading name for size` }));
+  const big = await bulk("customers", bigRows);
+  check("Bulk: a 900-row file (over 100 kB) is accepted", big.status === 200 && big.json?.summary?.ready === 900, `got ${big.status}: ${JSON.stringify(big.json?.summary || big.json).slice(0, 120)}`);
+  const tooBig = await bulk("customers", Array.from({ length: 1001 }, (_, i) => ({ name: `Row ${i}`, email: `r${i}@example.com` })));
+  check("Bulk: more than 1,000 rows is refused (400)", tooBig.status === 400 && /1000 rows/.test(tooBig.json?.message || ""), `got ${tooBig.status}: ${tooBig.json?.message}`);
+  const noRows = await bulk("customers", []);
+  check("Bulk: an empty file is refused (400)", noRows.status === 400, `got ${noRows.status}`);
+  const badType = await bulk("widgets", [{ a: 1 }]);
+  check("Bulk: an unknown import type is refused (404)", badType.status === 404, `got ${badType.status}`);
+
   // ---------------------------------------------------------------- ALERTS
   await mustCreate("GET partner allocations alerts", "GET", "/api/alerts/partner-allocations", { token: companyToken });
   await mustCreate("GET unread count", "GET", "/api/alerts/unread-count", { token: companyToken });
@@ -2646,6 +2754,73 @@ const run = async () => {
     );
     const otherAdd = await call("POST", "/api/wallet/extra-users", { token: otherTok, body: { licenseId: licId, additionalUsers: 1 } });
     check("Wallet: another partner can't add users to that customer (403)", otherAdd.status === 403, `got ${otherAdd.status}`);
+
+    // ------------------------------------------------ the wallet down the hierarchy
+    await call("PUT", "/api/wallet/settings", { token: orgTok, body: { enabled: true, scope: "all", defaultDiscount: { distributor: 40, channel_partner: 50 }, volumeTiers: [{ minUsers: 3, discount: 10 }], bonusMonths: { yearly: 1 } } });
+    const hPw = "Hier@rchy12345";
+    const hDist = await call("POST", "/api/user/register", { token: orgTok, body: { name: "Hier Distributor", email: `hdist${stamp}@example.com`, password: hPw, role: "distributor" } });
+    const hCp = await call("POST", "/api/user/register", { token: orgTok, body: { name: "Hier Partner", email: `hcp${stamp}@example.com`, password: hPw, role: "channel_partner", parentDistributor: hDist.json?.user?._id } });
+    const hdTok = (await call("POST", "/api/user/login", { body: { email: `hdist${stamp}@example.com`, password: hPw } })).json?.token;
+    const hcTok = (await call("POST", "/api/user/login", { body: { email: `hcp${stamp}@example.com`, password: hPw } })).json?.token;
+    const hCpId = hCp.json?.user?._id;
+    await call("POST", "/api/wallet/record-payment", { token: orgTok, body: { partnerId: hDist.json?.user?._id, credit: 2000000, reference: `UTR-H-${stamp}` } });
+
+    const tooHigh = await call("PUT", `/api/wallet/channel-partners/${hCpId}/terms`, { token: hdTok, body: { discount: 45 } });
+    const terms = await call("PUT", `/api/wallet/channel-partners/${hCpId}/terms`, { token: hdTok, body: { discount: 30 } });
+    check("Wallet hierarchy: a distributor sets a channel partner's discount, never above their own", tooHigh.status === 400 && terms.status === 200, `${tooHigh.status}/${terms.status}`);
+
+    const hSp = await call("POST", "/api/sales-people", { token: hdTok, body: { name: "Vishal", phone: "+91 98765 43210" } });
+    const tr = await call("POST", "/api/wallet/transfers", { token: hdTok, body: { channelPartnerId: hCpId, credit: 1000000, note: "Stock", salesPersonId: hSp.json?.salesPerson?.id } });
+    check(
+      "Wallet hierarchy: ₹10,00,000 passed on; the partner owes ₹7,00,000 + GST, the distributor's margin is ₹1,00,000",
+      tr.status === 201 && tr.json?.price === 700000 && tr.json?.gst === 126000 && tr.json?.margin === 100000,
+      `${tr.status} ${JSON.stringify({ price: tr.json?.price, gst: tr.json?.gst, margin: tr.json?.margin, msg: tr.json?.message })}`
+    );
+    const notMine = await call("POST", "/api/wallet/transfers", { token: hdTok, body: { channelPartnerId: cpId, credit: 100 } });
+    const cpTransfers = await call("POST", "/api/wallet/transfers", { token: hcTok, body: { channelPartnerId: hCpId, credit: 100 } });
+    const overBalance = await call("POST", "/api/wallet/transfers", { token: hdTok, body: { channelPartnerId: hCpId, credit: 5000000 } });
+    check("Wallet hierarchy: only to your own channel partners, only distributors, only from your balance", notMine.status === 404 && cpTransfers.status === 403 && overBalance.status === 402, `${notMine.status}/${cpTransfers.status}/${overBalance.status}`);
+
+    const hMe = await call("GET", "/api/wallet/me", { token: hcTok });
+    const hTop = await call("POST", "/api/wallet/top-up", { token: hcTok, body: { credit: 10000 } });
+    check("Wallet hierarchy: the channel partner's credit comes from their distributor; no top-up from the organization", hMe.json?.fundedBy?.name === "Hier Distributor" && hMe.json?.canTopUp === false && hMe.json?.discount === 30 && hMe.json?.balance === 1000000 && hTop.status === 403, `${JSON.stringify({ f: hMe.json?.fundedBy?.name, d: hMe.json?.discount, b: hMe.json?.balance })} ${hTop.status}`);
+
+    // Several users at once: volume discount and a bonus month, recorded with the sales person
+    const hcSp = await call("POST", "/api/sales-people", { token: hcTok, body: { name: "Priya" } });
+    const hCust = await call("POST", "/api/user/register", { token: hcTok, body: { name: "Hier Customer", email: `hcust${stamp}@example.com`, role: "customer" } });
+    const planUsers = (await call("GET", `/api/wallet/quote?licenseTypeId=${planId}&billingCycle=yearly`, { token: hcTok })).json?.planUsers;
+    const hq = await call("GET", `/api/wallet/quote?licenseTypeId=${planId}&billingCycle=yearly&users=${planUsers + 1}`, { token: hcTok });
+    check("Wallet hierarchy: a quote for more users than the plan applies the volume tier and bonus month", hq.json?.volumeDiscount === 10 && hq.json?.bonusMonths === 1 && hq.json?.amount < hq.json?.list, JSON.stringify(hq.json));
+    const hAct = await call("POST", "/api/wallet/activate", { token: hcTok, body: { customerId: hCust.json?.user?._id, licenseTypeId: planId, billingCycle: "yearly", users: planUsers + 1, salesPersonId: hcSp.json?.salesPerson?.id, note: "Expo deal" } });
+    const hLines = (await call("GET", "/api/wallet/me/entries?type=activation", { token: hcTok })).json?.entries || [];
+    const hLine = hLines.find((e) => /Expo deal/.test(e.note || ""));
+    check(
+      "Wallet hierarchy: the activation costs the quote, covers the users and records the sales person",
+      hAct.status === 201 && hLine?.amount === -hq.json?.amount && hLine?.users === planUsers + 1 && hLine?.salesPerson?.name === "Priya",
+      `${hAct.status} ${hAct.json?.message} ${JSON.stringify(hLine)}`
+    );
+    const hLic = (await call("GET", `/api/license/${hAct.json?.allocatedLicense?._id}`, { token: orgTok })).json?.license;
+    const limit = hLic?.maxLimits?.["user-limit"] ?? hLic?.maxLimits?.users;
+    check("Wallet hierarchy: the license allows the extra users", limit === planUsers + 1, `limit=${limit}`);
+
+    // Paid, unpaid, taken back
+    const paidT = await call("POST", `/api/wallet/transfers/${tr.json?.transferId}/paid`, { token: hdTok, body: { paid: true, reference: "NEFT-1" } });
+    const small = await call("POST", "/api/wallet/transfers", { token: hdTok, body: { channelPartnerId: hCpId, credit: 500 } });
+    const back = await call("POST", `/api/wallet/transfers/${small.json?.transferId}/take-back`, { token: hdTok });
+    const backPaid = await call("POST", `/api/wallet/transfers/${tr.json?.transferId}/take-back`, { token: hdTok });
+    check("Wallet hierarchy: marked paid; unpaid credit can be taken back, paid can't", paidT.status === 200 && back.status === 200 && backPaid.status === 409, `${paidT.status}/${back.status}/${backPaid.status}`);
+    const cps = await call("GET", "/api/wallet/channel-partners", { token: hdTok });
+    const hRow = (cps.json?.channelPartners || []).find((c) => String(c.id) === String(hCpId));
+    check("Wallet hierarchy: the distributor's list shows passed on, nothing owed, margin and what they sold", hRow?.transferred === 1000000 && hRow?.owed === 0 && hRow?.margin === 100000 && hRow?.activations === 1, JSON.stringify(hRow));
+
+    const hDash = await call("GET", "/api/wallet/dashboard?range=fy", { token: hdTok });
+    check("Wallet hierarchy: the distributor's dashboard shows the network", hDash.json?.network?.transferred === 1000000 && hDash.json?.network?.margin === 100000 && hDash.json?.network?.cpActivations === 1, JSON.stringify(hDash.json?.network));
+    const hcDash = await call("GET", "/api/wallet/dashboard?range=fy", { token: hcTok });
+    check("Wallet hierarchy: the channel partner's dashboard counts users sold by sales person", hcDash.json?.usersSold === planUsers + 1 && (hcDash.json?.bySalesPerson || []).some((x) => x.name === "Priya"), JSON.stringify({ users: hcDash.json?.usersSold, by: hcDash.json?.bySalesPerson }));
+    const hRen = await call("GET", "/api/wallet/renewals?window=all", { token: hdTok });
+    check("Wallet hierarchy: the renewals worklist answers for a distributor", hRen.status === 200 && Array.isArray(hRen.json?.items), `${hRen.status}`);
+    const spAnon = await call("GET", "/api/sales-people");
+    check("Wallet hierarchy: the sales team needs a sign-in (401)", spAnon.status === 401, `${spAnon.status}`);
     await call("PUT", "/api/wallet/settings", { token: orgTok, body: { enabled: false } });
   }
 

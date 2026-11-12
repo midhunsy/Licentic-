@@ -9,6 +9,9 @@ export const ENTRY_TEXT = {
   margin: "Commission",
   adjustment: "Correction",
   refund: "Top-up refunded",
+  transfer_out: "Credit to a channel partner",
+  transfer_in: "Credit from your distributor",
+  transfer_back: "Credit taken back",
 };
 
 export const CYCLES = [["monthly", "Monthly"], ["quarterly", "Quarterly"], ["half-yearly", "Half-yearly"], ["yearly", "Yearly"]];

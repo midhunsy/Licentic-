@@ -59,6 +59,8 @@ import { publicCors, getPublicPricing, getPricingWidget, getCheckoutPlan } from 
 import { submitPublicFeedback, getFeedbackWidget } from "./controllers/feedback.controller.js";
 import feedbackRoutes from "./routes/feedback.routes.js";
 import systemRoutes from "./routes/system.routes.js";
+import salesPeopleRoutes from "./routes/salesPeople.routes.js";
+import bulkRoutes from "./routes/bulk.routes.js";
 
 const app = express();
 
@@ -87,7 +89,9 @@ app.post(
 // Bodies are capped at 100 kB, except a user's own background photo (resized in the browser)
 const jsonBody = express.json();
 const largeJsonBody = express.json({ limit: "2mb" });
-app.use((req, res, next) => (req.path === "/api/user/me/background" || req.path === "/api/auth/me/background" ? largeJsonBody : jsonBody)(req, res, next));
+// Larger bodies only where they are expected: a background photo, a spreadsheet's rows
+const largeBodyPaths = (path) => path === "/api/user/me/background" || path === "/api/auth/me/background" || path.startsWith("/api/bulk/");
+app.use((req, res, next) => (largeBodyPaths(req.path) ? largeJsonBody : jsonBody)(req, res, next));
 app.use(express.urlencoded({ extended: true }));
 // No database operators ($ne, $gt...) from request bodies reach a query
 app.use(sanitizeBody);
@@ -185,6 +189,8 @@ app.use("/api/stock-requests", stockRequestRoutes); // partners asking their upl
 app.use("/api/wallet", walletRoutes); // partners' prepaid credit
 app.use("/api/feedback", feedbackRoutes); // what customers say about each product
 app.use("/api/system", systemRoutes); // platform settings: email delivery health and test
+app.use("/api/sales-people", salesPeopleRoutes); // a partner's (or the organization's) own sales team
+app.use("/api/bulk", bulkRoutes); // spreadsheet import (customers, partners, allocations) and customer export
 app.use("/api", organizationRoutes); // /organization/me, /organizations, /api-keys, /audit-logs
 
 // ==========================================

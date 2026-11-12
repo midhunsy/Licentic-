@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { Palette, MessageSquareText,
+import { FileSpreadsheet, Palette, MessageSquareText,
   Home, Key, Plus, Users, Settings, Menu, X, Building2,
   UserCog, User as UserIcon, LogOut, Network, Share2,
   History, Package, FileType, Clock, Headphones,
@@ -53,6 +53,7 @@ const navLinks = [
   { to: "/licenseType",         label: "License Types",       icon: FileType,   roles: ["company"] },
   { to: "/create-license",      label: "Create License",      icon: Plus,       roles: ["company"] },
   { to: "/license-allocation",  label: "Allocate License",    icon: Share2,     roles: ["company","distributor","channel_partner"] },
+  { to: "/bulk-import",         label: "Bulk Import",         icon: FileSpreadsheet, roles: ["company","distributor","channel_partner"] },
   { to: "/pending-requests",    label: "Pending Requests",    icon: Clock,      roles: ["company"],                                badge: "pending" },
   { to: "/stock-requests",      label: "Stock Requests",      icon: PackagePlus,roles: ["company","distributor","channel_partner"], badge: "stock" },
   { to: "/user-management",     label: "User Management",     icon: UserCog,    roles: ["company"] },

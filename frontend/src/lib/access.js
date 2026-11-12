@@ -16,6 +16,7 @@ export const SCREEN_MODULES = {
   "/user-management": "users",
   "/customer-support": "support",
   "/feedback": "support",
+  "/bulk-import": "users",
   "/api-keys": "settings",
   "/organization": "settings",
   "/audit-log": "settings",

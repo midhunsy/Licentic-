@@ -232,6 +232,51 @@ function TermsTab({ tenantId, onSaved }) {
       </Card>
 
       <Card>
+        <CardHeader><CardTitle className="text-base">Down the partner chain</CardTitle></CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <div className="font-medium text-gray-700">Where does a channel partner under a distributor get credit?</div>
+          <label className="flex items-start gap-2">
+            <input type="radio" className="mt-1" checked={form.cpFunding !== "direct"} onChange={() => set("cpFunding", "distributor")} />
+            <span><b>From their distributor.</b> <span className="text-gray-500">The distributor buys credit from you and passes it on at the discount they choose for each channel partner (never more than their own); the difference is the distributor&apos;s margin. Channel partners without a distributor buy from you.</span></span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="radio" className="mt-1" checked={form.cpFunding === "direct"} onChange={() => set("cpFunding", "direct")} />
+            <span><b>From you, directly.</b> <span className="text-gray-500">Every partner tops up from you. Distributors can still pass credit on.</span></span>
+          </label>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">Volume price and bonus months</CardTitle></CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          <div className="space-y-2">
+            <p className="text-gray-500">Activating many users or devices at once costs less. The best tier reached applies to the whole activation.</p>
+            {(form.volumeTiers || []).map((t, i) => (
+              <div key={i} className="flex flex-wrap items-center gap-2">
+                <span className="text-gray-600">From</span>
+                <Input className="w-24" type="number" min="2" value={t.minUsers} onChange={(e) => set("volumeTiers", form.volumeTiers.map((x, j) => (j === i ? { ...x, minUsers: Number(e.target.value) || 2 } : x)))} aria-label="From users" />
+                <span className="text-gray-600">users,</span>
+                <Input className="w-20" type="number" min="0" max="90" value={t.discount} onChange={(e) => set("volumeTiers", form.volumeTiers.map((x, j) => (j === i ? { ...x, discount: Number(e.target.value) || 0 } : x)))} aria-label="Discount %" />
+                <span className="text-gray-600">% off</span>
+                <Button variant="ghost" size="icon" aria-label="Remove tier" onClick={() => set("volumeTiers", form.volumeTiers.filter((_, j) => j !== i))}><Trash2 className="text-red-500" /></Button>
+              </div>
+            ))}
+            <Button variant="outline" size="sm" disabled={(form.volumeTiers || []).length >= 10} onClick={() => set("volumeTiers", [...(form.volumeTiers || []), { minUsers: ((form.volumeTiers || []).at(-1)?.minUsers || 0) + 5 || 5, discount: 5 }])}><Plus /> Add a tier</Button>
+          </div>
+          <div className="space-y-2">
+            <p className="text-gray-500">Free months added to a license activated from a wallet (a promotion, e.g. a yearly plan with 1 bonus month).</p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[["monthly", "Monthly"], ["quarterly", "Quarterly"], ["half-yearly", "Half-yearly"], ["yearly", "Yearly"]].map(([k, l]) => (
+                <label key={k} className="block space-y-1 font-medium text-gray-700">{l}
+                  <Input type="number" min="0" max="12" value={form.bonusMonths?.[k] ?? 0} onChange={(e) => set("bonusMonths", { ...form.bonusMonths, [k]: Number(e.target.value) || 0 })} />
+                </label>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader><CardTitle className="text-base">Special terms for individual partners</CardTitle></CardHeader>
         <CardContent className="space-y-2">
           <p className="text-sm text-gray-500">Their own discount, and credit they may go below zero by. Leave the discount blank to use the rate for their role.</p>
@@ -378,13 +423,14 @@ export default function WalletsAdminPage() {
                   <TableHead className="text-right">Discount</TableHead>
                   <TableHead className="text-right">Balance</TableHead>
                   <TableHead className="text-right">Bought</TableHead>
+                  <TableHead className="text-right">Through the chain</TableHead>
                   <TableHead className="text-right">Spent</TableHead>
                   <TableHead className="text-right">Activations</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-gray-500 py-10">No partners yet.</TableCell></TableRow>}
+                {rows.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-gray-500 py-10">No partners yet.</TableCell></TableRow>}
                 {rows.map((r) => (
                   <TableRow key={r.partner.id}>
                     <TableCell>
@@ -396,6 +442,11 @@ export default function WalletsAdminPage() {
                     <TableCell className="text-right text-sm">{r.discount !== undefined ? `${r.discount}%` : "—"}{r.allowed === false && <Badge className="ml-1 bg-gray-100 text-gray-600">no wallet</Badge>}</TableCell>
                     <TableCell className={`text-right font-semibold ${r.balance < 0 ? "text-red-600" : "text-gray-900"}`}>{money(r.balance)}</TableCell>
                     <TableCell className="text-right">{money(r.bought)}</TableCell>
+                    <TableCell className="text-right text-xs text-gray-600">
+                      {r.received ? <span title="Credit received from their distributor">+{money(r.received)} in</span> : null}
+                      {r.transferred ? <span title="Credit passed on to their channel partners">{r.received ? " · " : ""}{money(r.transferred)} out</span> : null}
+                      {!r.received && !r.transferred ? "—" : null}
+                    </TableCell>
                     <TableCell className="text-right">{money(r.spent)}</TableCell>
                     <TableCell className="text-right text-sm">{r.activations}</TableCell>
                     <TableCell className="text-right whitespace-nowrap">
@@ -450,7 +501,7 @@ export default function WalletsAdminPage() {
                       <TableCell className="text-sm">
                         <span className="font-medium text-gray-900">{ENTRY_TEXT[e.type]}</span>
                         {e.reversedAt && <Badge className="ml-2 bg-gray-100 text-gray-600">Undone</Badge>}
-                        <span className="block text-xs text-gray-500">{[e.customer?.name, e.product?.name, e.planName, e.reference, e.note].filter(Boolean).join(" · ")}</span>
+                        <span className="block text-xs text-gray-500">{[e.customer?.name || e.counterparty?.name, e.product?.name, e.planName, e.users ? `${e.users} users` : null, e.salesPerson?.name, e.reference, e.note].filter(Boolean).join(" · ")}</span>
                       </TableCell>
                       <TableCell className={`text-right font-medium ${entryTone(e.amount)}`}>{e.amount > 0 ? "+" : ""}{money(e.amount)}</TableCell>
                       <TableCell className="text-right text-sm">{money(e.balanceAfter)}</TableCell>

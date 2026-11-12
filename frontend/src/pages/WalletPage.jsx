@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
-import { Wallet, Plus, UserCheck, Loader2, Download, Undo2, Info, FileText, UserPlus, Users } from "lucide-react";
+import { Wallet, Plus, UserCheck, Loader2, Download, Undo2, Info, FileText, Users, ArrowDownLeft } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,9 +12,12 @@ import { useAuth } from "@/context/AuthContext";
 import { downloadFile, openCheckout } from "@/lib/payments";
 import { money, fmtDate } from "@/lib/commission";
 import { ENTRY_TEXT, CYCLES, entryTone, wholeMoney } from "@/lib/wallet";
-import AddUserDialog from "@/components/dashboard/AddUserDialog";
+import ActivateDialog from "@/components/wallet/ActivateDialog";
+import WalletDashboard from "@/components/wallet/WalletDashboard";
+import RenewalsPanel from "@/components/wallet/RenewalsPanel";
+import ChannelPartnersPanel from "@/components/wallet/ChannelPartnersPanel";
+import SalesTeamPanel from "@/components/wallet/SalesPeople";
 
-const selectCls = "w-full border rounded-md h-9 px-2 text-sm text-gray-900 bg-white";
 
 // Buy credit: shows what it costs (discount, then GST) before paying
 function TopUpDialog({ wallet, onClose, onDone }) {
@@ -65,106 +68,6 @@ function TopUpDialog({ wallet, onClose, onDone }) {
         </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-// Issue a license to a customer from the balance
-function ActivateDialog({ wallet, role, onClose, onDone }) {
-  const [plans, setPlans] = useState(null);
-  const [customers, setCustomers] = useState([]);
-  const [form, setForm] = useState({ customerId: "", licenseTypeId: "", billingCycle: "yearly" });
-  const [adding, setAdding] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([API.get("/api/wallet/catalog"), API.get("/api/user/role-users")])
-      .then(([cat, users]) => {
-        if (cancelled) return;
-        setPlans(cat.data.plans || []);
-        setCustomers((users.data.data?.users || users.data.users || []).filter((u) => u.role === "customer"));
-      })
-      .catch((err) => toast.error(err.response?.data?.message || "Could not load plans"));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const plan = (plans || []).find((p) => p.id === form.licenseTypeId);
-  const cost = plan?.cost?.[form.billingCycle] || 0;
-  const short = cost > wallet.balance + (wallet.creditLimit || 0);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const { data } = await API.post("/api/wallet/activate", form);
-      const queued = data.status === "queued";
-      toast.success(queued ? "Renewal added: it starts when the current term ends" : "License activated. The key is emailed to the customer.");
-      onDone();
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Could not activate");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <Dialog open={!adding} onOpenChange={(o) => !o && onClose()}>
-        <DialogContent className="sm:max-w-md">
-          <form onSubmit={submit} className="space-y-4">
-            <DialogHeader>
-              <DialogTitle>Activate a customer</DialogTitle>
-              <DialogDescription>The plan's list price comes out of your wallet. Same plan again renews it; a higher plan upgrades it.</DialogDescription>
-            </DialogHeader>
-            <label className="block text-sm text-gray-700 space-y-1">Customer
-              <div className="flex gap-2">
-                <select required className={selectCls} value={form.customerId} onChange={(e) => set("customerId", e.target.value)}>
-                  <option value="">Choose a customer…</option>
-                  {customers.map((c) => <option key={c._id} value={c._id}>{c.name} · {c.email}</option>)}
-                </select>
-                <Button type="button" variant="outline" size="icon" aria-label="Add a customer" onClick={() => setAdding(true)}><UserPlus /></Button>
-              </div>
-            </label>
-            <label className="block text-sm text-gray-700 space-y-1">Plan
-              <select required className={selectCls} value={form.licenseTypeId} onChange={(e) => set("licenseTypeId", e.target.value)}>
-                <option value="">{plans ? "Choose a plan…" : "Loading…"}</option>
-                {(plans || []).map((p) => <option key={p.id} value={p.id}>{p.product.name} · {p.name} ({p.users} users)</option>)}
-              </select>
-            </label>
-            <label className="block text-sm text-gray-700 space-y-1">Billing
-              <select className={selectCls} value={form.billingCycle} onChange={(e) => set("billingCycle", e.target.value)}>
-                {CYCLES.map(([v, l]) => <option key={v} value={v}>{l}{plan ? ` · ${money(plan.cost[v])}` : ""}</option>)}
-              </select>
-            </label>
-            {plan && (
-              <div className={`rounded-lg border p-3 text-sm space-y-1 ${short ? "border-red-200 bg-red-50" : "bg-gray-50"}`}>
-                <div className="flex justify-between"><span className="text-gray-600">Takes from your wallet</span><span className="font-semibold">{money(cost)}</span></div>
-                <div className="flex justify-between"><span className="text-gray-600">Left after this</span><span>{money(wallet.balance - cost)}</span></div>
-                {short && <p className="text-xs text-red-700">Not enough credit. Top up first.</p>}
-              </div>
-            )}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-              <Button type="submit" disabled={busy || !plan || short}>{busy ? <Loader2 className="animate-spin" /> : <UserCheck />} Activate</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-      <AddUserDialog
-        open={adding}
-        callerRole={role}
-        onClose={() => setAdding(false)}
-        onCreated={(user) => {
-          if (user?._id) {
-            setCustomers((list) => [user, ...list]);
-            set("customerId", user._id);
-          }
-        }}
-      />
-    </>
   );
 }
 
@@ -263,6 +166,8 @@ function ExtraUsersDialog({ wallet, onClose, onDone }) {
   );
 }
 
+const TABS = [["overview", "Overview"], ["statement", "Statement"], ["renewals", "Renewals"], ["network", "Channel partners"], ["team", "Sales team"]];
+
 export default function WalletPage() {
   const { user } = useAuth();
   const [wallet, setWallet] = useState(null);
@@ -270,6 +175,7 @@ export default function WalletPage() {
   const [page, setPage] = useState(1);
   const [type, setType] = useState("");
   const [dialog, setDialog] = useState(null); // "topup" | "activate" | "users"
+  const [tab, setTab] = useState("overview");
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
 
@@ -330,8 +236,8 @@ export default function WalletPage() {
           <p className="text-sm text-gray-500 mt-1 max-w-2xl">Prepaid credit for activating and renewing your customers, for any product or plan.</p>
         </div>
         {wallet.enabled && (
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setDialog("topup")}><Plus /> Top up</Button>
+          <div className="flex flex-wrap gap-2">
+            {wallet.canTopUp !== false && <Button variant="outline" onClick={() => setDialog("topup")}><Plus /> Top up</Button>}
             <Button variant="outline" onClick={() => setDialog("users")}><Users /> Add users</Button>
             <Button onClick={() => setDialog("activate")}><UserCheck /> Activate a customer</Button>
           </div>
@@ -345,6 +251,13 @@ export default function WalletPage() {
         </div>
       )}
 
+      {wallet.fundedBy && (
+        <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          <ArrowDownLeft className="h-4 w-4 mt-0.5 shrink-0" />
+          <span>Your credit comes from your distributor, <b>{wallet.fundedBy.name}</b>{wallet.fundedBy.email ? ` (${wallet.fundedBy.email})` : ""}. Ask them for more; you pay them at your discount of {wallet.discount}%.</span>
+        </div>
+      )}
+
       <div className="grid sm:grid-cols-3 gap-3">
         <Card><CardContent className="pt-5">
           <div className="text-xs text-gray-500">Balance</div>
@@ -354,7 +267,7 @@ export default function WalletPage() {
         {wallet.enabled && (
           <>
             <Card><CardContent className="pt-5">
-              <div className="text-xs text-gray-500">Your discount on credit</div>
+              <div className="text-xs text-gray-500">Your discount on credit{wallet.fundedBy ? ` from ${wallet.fundedBy.name}` : ""}</div>
               <div className="text-3xl font-semibold mt-1 text-emerald-700">{wallet.discount}%</div>
               <div className="text-xs text-gray-500 mt-1">{wholeMoney(10000)} of credit costs {wholeMoney(10000 * (1 - wallet.discount / 100))} + GST</div>
             </CardContent></Card>
@@ -367,6 +280,20 @@ export default function WalletPage() {
         )}
       </div>
 
+      {wallet.enabled && (
+        <div className="flex flex-wrap gap-1 border-b" role="tablist">
+          {TABS.filter(([k]) => k !== "network" || wallet.role === "distributor").map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === k ? "border-sky-600 text-sky-700" : "border-transparent text-gray-500 hover:text-gray-800"}`}>{l}</button>
+          ))}
+        </div>
+      )}
+
+      {wallet.enabled && tab === "overview" && <WalletDashboard key={tick} />}
+      {wallet.enabled && tab === "renewals" && <RenewalsPanel wallet={wallet} role={user?.role} onChanged={refresh} />}
+      {wallet.enabled && tab === "network" && wallet.role === "distributor" && <ChannelPartnersPanel wallet={wallet} onChanged={refresh} />}
+      {wallet.enabled && tab === "team" && <SalesTeamPanel />}
+
+      {(!wallet.enabled || tab === "statement") && (
       <Card>
         <CardContent className="p-0">
           <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b">
@@ -397,7 +324,15 @@ export default function WalletPage() {
                     <TableCell className="text-sm">
                       <span className="font-medium text-gray-900">{ENTRY_TEXT[e.type]}</span>
                       {e.reversedAt && <Badge className="ml-2 bg-gray-100 text-gray-600">Undone</Badge>}
-                      <span className="block text-xs text-gray-500">{[e.customer?.name, e.product?.name, e.planName, e.billingCycle].filter(Boolean).join(" · ")}{e.note ? ` ${e.customer ? "· " : ""}${e.note}` : ""}</span>
+                      <span className="block text-xs text-gray-500">
+                        {[e.customer?.name || e.counterparty?.name, e.product?.name, e.planName, e.billingCycle, e.users ? `${e.users} users` : null, e.salesPerson?.name].filter(Boolean).join(" · ")}
+                        {e.note ? ` · ${e.note}` : ""}
+                        {e.transfer && e.type !== "transfer_back" && (
+                          <span className={`ml-1 ${e.transfer.takenBackAt ? "text-gray-400" : e.transfer.paidAt ? "text-emerald-700" : "text-amber-700"}`}>
+                            · {e.type === "transfer_in" ? "you pay" : "they pay"} {money((e.transfer.price || 0) + (e.transfer.gst || 0))} incl. GST, {e.transfer.takenBackAt ? "taken back" : e.transfer.paidAt ? "paid" : "not paid yet"}
+                          </span>
+                        )}
+                      </span>
                     </TableCell>
                     <TableCell className={`text-right font-medium ${entryTone(e.amount)}`}>{e.amount > 0 ? "+" : ""}{money(e.amount)}</TableCell>
                     <TableCell className="text-right text-sm">{money(e.balanceAfter)}</TableCell>
@@ -421,6 +356,7 @@ export default function WalletPage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       {dialog === "topup" && <TopUpDialog wallet={wallet} onClose={() => setDialog(null)} onDone={() => { setDialog(null); setTimeout(refresh, 1500); }} />}
       {dialog === "users" && <ExtraUsersDialog wallet={wallet} onClose={() => setDialog(null)} onDone={() => { setDialog(null); refresh(); }} />}

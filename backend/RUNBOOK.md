@@ -355,6 +355,28 @@ address and it is saved as the origin a browser sends (`https://Shop.example.com
 Because the list is shared by every organization, only the platform admin and the owner (or staff
 with Settings) of the default organization can change it; other organizations' owners can read it.
 
+### Bulk import (spreadsheets)
+
+**Bulk Import** in the sidebar adds customers, partners (organization only) or license allocations
+from a CSV or Excel (.xlsx) file instead of one by one.
+
+- **Templates**: each kind has a template with the expected headings and two example rows. Column
+  names may differ a little ("Email address", "Company", "GST no").
+- **Preview first**: uploading checks every row and saves nothing. Each row shows *Ready*,
+  *Already there* or the exact error, with its spreadsheet row number; *Rows with errors*
+  downloads just the failing rows with an `error` column to fix and upload again.
+- **Import** then does each row on its own, with the same rules as the dashboard: one customer
+  account per email, partner privacy, the caller's own pools (the one with the most units left),
+  customers get exactly 1 unit, the same plan again is queued after the current license. A bad row
+  changes nothing and never stops the others. The import is recorded in the activity log.
+- **Allocations** find the person by email; with a `name` column, someone new is added as a
+  customer first. Products by name or code, plans by name.
+- **Invitations**: on by default, everyone new is emailed an invitation to choose their password;
+  off, send them later from User Management.
+- At most **1,000 rows** per file (split bigger files).
+- **Export**: customers (in the import template's columns, so a file can be exported, edited and
+  re-imported), partners and licenses download as CSV from the same page.
+
 ### Partner wallets (prepaid credit)
 
 Off for every organization until it is turned on under **Partner Wallets → Terms**. Get your CA's
@@ -390,3 +412,18 @@ wallet activations.
 | Emails not arriving | `system-status` → emailOutbox `lastError`; check Microsoft Graph credentials. |
 | Product app gets 401 | It needs an organization API key in `x-api-key` (or `PRODUCT_AUTH_MODE=warn` during rollout). |
 | Invoice shows "GSTIN: not registered" | The organization hasn't filled Settings → Organization. |
+
+**Down the partner chain.** With *Channel partners get credit from their distributor* (the default),
+a channel partner under a distributor can't top up from the organization: the distributor passes
+credit to them (Wallet → Channel partners → Pass credit) at a discount the distributor sets for
+them, never above the distributor's own. Each transfer records what the channel partner owes the
+distributor (price + GST, the distributor's own invoice) and the distributor's margin; the
+distributor marks it paid, or takes back unpaid credit that hasn't been spent. Channel partners
+without a distributor still buy from the organization.
+
+**Selling tools.** Partners keep their own sales team (Wallet → Sales team); activations, renewals
+and transfers record the sales person and a comment. Activations can cover more users than the
+plan's own, with the volume tiers and bonus months set under Terms. The Renewals tab lists
+customers due or expired with last use, follow-up date and notes, and renews in one click; the
+Overview tab shows new vs renewal revenue, renewals before/after expiry, users sold and, for a
+distributor, credit passed on, margin, amount owed and their channel partners' sales.

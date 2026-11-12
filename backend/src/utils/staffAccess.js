@@ -40,6 +40,9 @@ const MODULE_ROUTES = [
   ["/api/external", "licenses"],
   ["/api/partner-program", "partners"],
   ["/api/feedback", "support"],
+  ["/api/bulk/allocations", "licenses"],
+  ["/api/bulk/customers", "users"],
+  ["/api/bulk/partners", "users"],
   // The recipient picker on Allocate License belongs with the licenses screens
   ["/api/user/role-users", "licenses"],
   ["/api/user", "users"],
@@ -47,6 +50,7 @@ const MODULE_ROUTES = [
   ["/api/payment", "payments"],
   ["/api/commissions", "payments"],
   ["/api/wallet", "payments"],
+  ["/api/sales-people", "payments"],
   ["/api/customer-support", "support"],
   ["/api/reports/licenses", "licenses"],
   ["/api/reports/dashboard", "reports"],

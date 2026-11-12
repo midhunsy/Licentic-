@@ -40,6 +40,7 @@ const CheckoutPage = lazy(() => import("./pages/CheckoutPage"));
 const AcceptInvitePage = lazy(() => import("./pages/AcceptInvitePage"));
 const StockRequestsPage = lazy(() => import("./pages/StockRequestsPage"));
 const FeedbackPage = lazy(() => import("./pages/FeedbackPage"));
+const BulkImportPage = lazy(() => import("./pages/BulkImportPage"));
 const WalletPage = lazy(() => import("./pages/WalletPage"));
 const WalletsAdminPage = lazy(() => import("./pages/WalletsAdminPage"));
 const StaffPage = lazy(() => import("./pages/StaffPage"));
@@ -122,6 +123,7 @@ const App = () => {
               <Route path="stock-requests" element={guarded(PARTNERS, <StockRequestsPage />, "/stock-requests")} />
               <Route path="customer-support" element={guarded(["company"], <CustomerSupport />, "/customer-support")} />
               <Route path="feedback" element={guarded(["company"], <FeedbackPage />, "/feedback")} />
+              <Route path="bulk-import" element={guarded(PARTNERS, <BulkImportPage />, "/bulk-import")} />
               <Route path="licenseType" element={guarded(["company"], <LicenseTypePage />, "/licenseType")} />
               <Route path="create-license" element={guarded(["company"], <CreateLicensePage />, "/create-license")} />
               <Route path="hierarchy-view" element={guarded(PARTNERS, <HierarchyView user={user} />, "/hierarchy-view")} />

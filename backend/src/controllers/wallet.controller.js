@@ -9,6 +9,9 @@ import {
   discountFor,
   creditLimitFor,
   canUseWallet,
+  fundedByDistributor,
+  cpDiscountFromDistributor,
+  priceActivation,
   quoteTopUp,
   priceCredit,
   balanceOf,
@@ -16,6 +19,7 @@ import {
   reserveUnit,
 } from "../services/wallet.service.js";
 import { priceForCycle, getPlanUserLimit, BILLING_CYCLES, GST_RATE, round2, toPaise } from "../services/pricing.service.js";
+import SalesPerson from "../models/salesPerson.model.js";
 import { issueInvoice } from "../services/gst.service.js";
 import { recordAudit } from "../services/audit.service.js";
 import { emitLicenseEvent } from "../services/webhook.service.js";
@@ -62,6 +66,9 @@ const publicSettings = (s) => ({
   reversalDays: s.reversalDays,
   lowBalance: s.lowBalance,
   partnerTerms: (s.partnerTerms || []).map((t) => ({ partnerId: t.partnerId, discount: t.discount ?? null, creditLimit: t.creditLimit || 0 })),
+  cpFunding: s.cpFunding || "distributor",
+  volumeTiers: (s.volumeTiers || []).map((t) => ({ minUsers: t.minUsers, discount: t.discount })),
+  bonusMonths: s.bonusMonths,
   updatedAt: s.updatedAt || null,
 });
 
@@ -85,6 +92,12 @@ const presentEntry = (e, { forPartner = false, reversalDays } = {}) => ({
   note: e.note,
   transactionId: e.transactionId,
   reversedAt: e.reversedAt,
+  users: e.users ?? null,
+  salesPerson: e.salesPersonId ? { id: e.salesPersonId._id, name: e.salesPersonId.name } : null,
+  counterparty: e.counterpartyId ? { id: e.counterpartyId._id, name: e.counterpartyId.name } : null,
+  transferId: e.transferId || null,
+  transfer: e.transfer?.price != null ? e.transfer : null,
+  renewedBeforeExpiry: e.renewedBeforeExpiry ?? null,
   ...(reversalDays === undefined ? {} : { canUndo: undoable(e, reversalDays) }),
 });
 
@@ -94,19 +107,29 @@ const csvCell = (v) => {
 };
 
 const sendEntries = async (req, res, filter, { forPartner = false, reversalDays } = {}) => {
-  const populate = (q) => q.populate("partnerId", "name email").populate("customerId", "name").populate("productId", "name").populate("licenseId", "licenseKey");
+  const populate = (q) =>
+    q
+      .populate("partnerId", "name email")
+      .populate("customerId", "name")
+      .populate("productId", "name")
+      .populate("licenseId", "licenseKey")
+      .populate("salesPersonId", "name")
+      .populate("counterpartyId", "name");
   if (req.query.format === "csv") {
     const rows = await populate(WalletEntry.find(filter).sort({ createdAt: -1 }).limit(10000)).lean();
-    const head = ["Date (IST)", ...(forPartner ? [] : ["Partner"]), "Type", "Customer", "Product", "Plan", "Reference", "Amount", "Balance after"];
+    const head = ["Date (IST)", ...(forPartner ? [] : ["Partner"]), "Type", "Customer / partner", "Product", "Plan", "Users", "Sales person", "Comment", "Reference", "Amount", "Balance after"];
     const lines = rows.map((r) => {
       const e = presentEntry(r, { forPartner });
       return [
         new Date(e.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
         ...(forPartner ? [] : [e.partner?.name]),
         e.type,
-        e.customer?.name,
+        e.customer?.name || e.counterparty?.name,
         e.product?.name,
         e.planName,
+        e.users,
+        e.salesPerson?.name,
+        e.note,
         e.reference,
         e.amount,
         e.balanceAfter,
@@ -131,6 +154,10 @@ const sendEntries = async (req, res, filter, { forPartner = false, reversalDays 
 const entryFilter = (req, base) => {
   const f = { ...base };
   if (req.query.type) f.type = String(req.query.type);
+  if (oid(req.query.salesPersonId)) f.salesPersonId = oid(req.query.salesPersonId);
+  const from = req.query.from && !Number.isNaN(Date.parse(req.query.from)) ? new Date(req.query.from) : null;
+  const to = req.query.to && !Number.isNaN(Date.parse(req.query.to)) ? new Date(req.query.to) : null;
+  if (from || to) f.createdAt = { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) };
   return f;
 };
 
@@ -171,9 +198,20 @@ export const updateSettings = catchAsync(async (req, res) => {
     topUpMultiple: number(body.topUpMultiple ?? before.topUpMultiple, "Top-up multiple", { min: 1 }),
     reversalDays: number(body.reversalDays ?? before.reversalDays, "Days to undo an activation", { max: 90, integer: true }),
     lowBalance: number(body.lowBalance ?? before.lowBalance, "Low-balance warning"),
+    cpFunding: body.cpFunding === undefined ? before.cpFunding : body.cpFunding,
+    bonusMonths: Object.fromEntries(
+      BILLING_CYCLES.map((c) => [c, number(body.bonusMonths?.[c] ?? before.bonusMonths?.[c] ?? 0, `Bonus months (${c})`, { max: 12, integer: true })])
+    ),
     updatedBy: actorId(req),
   };
   if (!["all", "selected"].includes(next.scope)) throw new ApiError(400, "scope must be all or selected");
+  if (!["distributor", "direct"].includes(next.cpFunding)) throw new ApiError(400, "cpFunding must be distributor or direct");
+  const tiers = Array.isArray(body.volumeTiers) ? body.volumeTiers : before.volumeTiers || [];
+  if (tiers.length > 10) throw new ApiError(400, "At most 10 volume tiers");
+  next.volumeTiers = tiers
+    .map((t) => ({ minUsers: number(t.minUsers, "Tier: from users", { min: 2, max: 100000, integer: true }), discount: number(t.discount, "Tier discount", { max: 90 }) }))
+    .sort((a, b) => a.minUsers - b.minUsers);
+  if (new Set(next.volumeTiers.map((t) => t.minUsers)).size !== next.volumeTiers.length) throw new ApiError(400, "Two volume tiers start at the same number of users");
 
   const partnerIds = Array.isArray(body.partnerIds) ? [...new Set(body.partnerIds.map(String))] : (before.partnerIds || []).map(String);
   const terms = Array.isArray(body.partnerTerms) ? body.partnerTerms : before.partnerTerms || [];
@@ -215,6 +253,10 @@ export const walletOverview = catchAsync(async (req, res) => {
           spent: { $sum: { $cond: [{ $in: ["$type", ["activation", "renewal", "upgrade", "seats"]] }, { $multiply: ["$amount", -1] }, 0] } },
           reversed: { $sum: { $cond: [{ $eq: ["$type", "reversal"] }, "$amount", 0] } },
           activations: { $sum: { $cond: [{ $and: [{ $in: ["$type", ["activation", "renewal", "upgrade"]] }, { $eq: ["$reversedAt", null] }] }, 1, 0] } },
+          received: { $sum: { $cond: [{ $eq: ["$type", "transfer_in"] }, "$amount", 0] } },
+          transferred: { $sum: { $cond: [{ $eq: ["$type", "transfer_out"] }, { $multiply: ["$amount", -1] }, 0] } },
+          backIn: { $sum: { $cond: [{ $and: [{ $eq: ["$type", "transfer_back"] }, { $gt: ["$amount", 0] }] }, "$amount", 0] } },
+          backOut: { $sum: { $cond: [{ $and: [{ $eq: ["$type", "transfer_back"] }, { $lt: ["$amount", 0] }] }, "$amount", 0] } },
           lastAt: { $max: "$createdAt" },
         },
       },
@@ -234,13 +276,16 @@ export const walletOverview = catchAsync(async (req, res) => {
         partner: { id: p._id, name: p.name, email: p.email, role: p.role, tenantId: p.tenantId },
         balance: balanceOfPartner.get(String(p._id)) || 0,
         bought: round2(f.bought || 0),
+        // Credit moved inside the network: received from a distributor, or passed on to channel partners
+        received: round2((f.received || 0) + (f.backOut || 0)),
+        transferred: round2((f.transferred || 0) - (f.backIn || 0)),
         spent: round2((f.spent || 0) - (f.reversed || 0)),
         activations: f.activations || 0,
         lastAt: f.lastAt || null,
         ...(settings ? { discount: discountFor(settings, p), creditLimit: creditLimitFor(settings, p._id), allowed: canUseWallet(settings, p._id) } : {}),
       };
     })
-    .filter((r) => tenantId || r.balance || r.bought)
+    .filter((r) => tenantId || r.balance || r.bought || r.received)
     .sort((a, b) => b.balance - a.balance || String(a.partner.name).localeCompare(String(b.partner.name)));
 
   const sum = (key) => round2(rows.reduce((s, r) => s + (r[key] || 0), 0));
@@ -341,7 +386,7 @@ const loadPartner = async (req, session = null) => {
   const tenantId = oid(req.user.tenantId);
   const settings = await getWalletSettings(tenantId);
   if (!canUseWallet(settings, req.user.userid)) throw new ApiError(403, "Wallets aren't turned on for your account yet");
-  const partner = await User.findById(req.user.userid).select("name email role").session(session).lean();
+  const partner = await User.findById(req.user.userid).select("name email role parentDistributor").session(session).lean();
   return { tenantId, settings, partner };
 };
 
@@ -350,14 +395,32 @@ export const myWallet = catchAsync(async (req, res) => {
   const tenantId = oid(req.user.tenantId);
   const settings = await getWalletSettings(tenantId);
   const allowed = canUseWallet(settings, partnerId);
-  const partner = await User.findById(partnerId).select("role").lean();
+  const partner = await User.findById(partnerId).select("role parentDistributor").lean();
   const balance = await balanceOf(tenantId, partnerId);
+  // A channel partner under a distributor gets credit from that distributor, at the distributor's terms
+  let fundedBy = null;
+  let discount = discountFor(settings, { _id: partnerId, role: partner.role });
+  if (allowed && fundedByDistributor(settings, partner)) {
+    const [dist, ownWallet] = await Promise.all([
+      User.findById(partner.parentDistributor).select("name email role").lean(),
+      Wallet.findOne({ tenantId, partnerId }).lean(),
+    ]);
+    if (dist) {
+      fundedBy = { id: dist._id, name: dist.name, email: dist.email };
+      discount = cpDiscountFromDistributor(settings, dist, ownWallet);
+    }
+  }
   sendResponse(res, 200, "Your wallet", {
     enabled: allowed,
     balance,
+    role: partner.role,
     ...(allowed
       ? {
-          discount: discountFor(settings, { _id: partnerId, role: partner.role }),
+          fundedBy,
+          canTopUp: !fundedBy,
+          volumeTiers: settings.volumeTiers || [],
+          bonusMonths: settings.bonusMonths,
+          discount,
           creditLimit: creditLimitFor(settings, partnerId),
           minTopUp: settings.minTopUp,
           topUpMultiple: settings.topUpMultiple,
@@ -377,7 +440,7 @@ export const myEntries = catchAsync(async (req, res) => {
 
 // GET /api/wallet/catalog — plans a partner can activate, with what each costs in credit
 export const walletCatalog = catchAsync(async (req, res) => {
-  const { tenantId } = await loadPartner(req);
+  const { tenantId, settings } = await loadPartner(req);
   const [plans, pools] = await Promise.all([
     LicenseType.find({ tenantId }).select("name price discountConfig productId features").populate("productId", "name").sort({ name: 1 }).lean(),
     License.find({ tenantId, parentLicenseId: null, remainingUnits: { $gte: 1 }, endDate: { $gt: new Date() }, status: { $nin: ["revoked", "suspended", "expired"] } }).select("licenseTypeId").lean(),
@@ -392,13 +455,21 @@ export const walletCatalog = catchAsync(async (req, res) => {
         product: { id: p.productId._id, name: p.productId.name },
         users: getPlanUserLimit(p),
         cost: Object.fromEntries(BILLING_CYCLES.map((c) => [c, priceForCycle(p, c).subtotal])),
+        // Each user beyond the plan's own costs the same per user (before any volume discount)
+        perUser: Object.fromEntries(BILLING_CYCLES.map((c) => [c, priceForCycle(p, c, 1).subtotal])),
       })),
+    volumeTiers: settings.volumeTiers || [],
+    bonusMonths: settings.bonusMonths,
   });
 });
 
 // POST /api/wallet/top-up — { credit } starts a Razorpay payment; the webhook adds the credit
 export const startTopUp = catchAsync(async (req, res) => {
   const { tenantId, settings, partner } = await loadPartner(req);
+  if (fundedByDistributor(settings, partner)) {
+    const dist = await User.findById(partner.parentDistributor).select("name").lean();
+    throw new ApiError(403, `Your wallet credit comes from your distributor${dist ? `, ${dist.name}` : ""}. Ask them to transfer credit to you.`);
+  }
   const quote = quoteTopUp(settings, partner, req.body?.credit);
 
   const transaction = await Transaction.create({
@@ -447,7 +518,8 @@ export const startTopUp = catchAsync(async (req, res) => {
  */
 export const activateCustomer = withTransaction(async (req, res, next, session) => {
   const { tenantId, settings, partner } = await loadPartner(req, session);
-  const { customerId, licenseTypeId, billingCycle } = req.body || {};
+  const { customerId, licenseTypeId, billingCycle, salesPersonId } = req.body || {};
+  const comment = req.body?.note ? String(req.body.note).trim().slice(0, 300) : "";
   if (!oid(customerId)) throw new ApiError(400, "Choose the customer");
   if (!oid(licenseTypeId)) throw new ApiError(400, "Choose a plan");
   if (!BILLING_CYCLES.includes(billingCycle)) throw new ApiError(400, `billingCycle must be one of: ${BILLING_CYCLES.join(", ")}`);
@@ -458,13 +530,25 @@ export const activateCustomer = withTransaction(async (req, res, next, session) 
   ]);
   if (!plan) throw new ApiError(404, "Plan not found");
   if (!customer) throw new ApiError(404, "Customer not found");
-  const listPrice = priceForCycle(plan, billingCycle).subtotal;
+  // How many users (devices): the plan's own, or more at the same price per user
+  const planUsers = getPlanUserLimit(plan);
+  const users = req.body?.users === undefined || req.body?.users === null || req.body?.users === "" ? planUsers : Number(req.body.users);
+  if (!Number.isInteger(users) || users < planUsers || users > 100000) throw new ApiError(400, `Users must be a whole number from ${planUsers} (the plan's own) up`);
+  const price = priceActivation({ settings, plan, billingCycle, users, planUsers });
+  const listPrice = price.amount;
   if (!(listPrice > 0)) throw new ApiError(400, "This plan is free and needs no credit");
+  let salesPerson = null;
+  if (salesPersonId) {
+    salesPerson = oid(salesPersonId) ? await SalesPerson.findOne({ _id: salesPersonId, ownerId: partner._id, active: true }).select("name").session(session).lean() : null;
+    if (!salesPerson) throw new ApiError(400, "Choose one of your own active sales people");
+  }
 
   const pool = await reserveUnit({ tenantId, partner, licenseTypeId: plan._id, session });
 
   res.locals.onAllocated = async ({ childLicense, childStatus, isUpgrade, existingLicense, parent }) => {
     const type = isUpgrade ? "upgrade" : childStatus === "queued" ? "renewal" : "activation";
+    // A renewal arranged while the old license still runs counts as "before expiry"
+    const renewedBeforeExpiry = type === "renewal" && existingLicense?.endDate ? new Date(existingLicense.endDate) > new Date() : null;
     // Upgrading: the unused part of the old plan comes off, as at checkout, down to 10% of the price
     const credit = isUpgrade ? calculateUpgradeCredit(existingLicense).creditAmount : 0;
     const amount = round2(Math.max(listPrice - credit, listPrice * 0.1));
@@ -481,13 +565,32 @@ export const activateCustomer = withTransaction(async (req, res, next, session) 
       productId: parent.productId?._id || parent.productId,
       planName: plan.name,
       billingCycle,
-      note: credit > 0 ? `After ₹${credit.toLocaleString("en-IN")} credit for the unused part of the old plan` : null,
+      users,
+      salesPersonId: salesPerson?._id || null,
+      renewedBeforeExpiry,
+      note:
+        [
+          comment,
+          credit > 0 ? `After ₹${credit.toLocaleString("en-IN")} credit for the unused part of the old plan` : "",
+          price.volumeDiscount ? `${price.volumeDiscount}% volume discount for ${users} users` : "",
+          price.bonusMonths ? `includes ${price.bonusMonths} bonus month${price.bonusMonths === 1 ? "" : "s"}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || null,
       createdBy: partner._id,
       session,
     });
     childLicense.priceSnapshot = { subtotal: amount, gst: 0, finalAmount: amount };
     childLicense.walletEntryId = entry._id;
+    // Bonus months come free on top of the paid period
+    if (price.bonusMonths && childLicense.endDate) {
+      const end = new Date(childLicense.endDate);
+      end.setMonth(end.getMonth() + price.bonusMonths);
+      childLicense.endDate = end;
+    }
     await childLicense.save({ session });
+    // More users than the plan's own: the license allows them from the start
+    if (users > planUsers) await applyExtraUsers(childLicense, { newLimit: users, subtotal: 0 }, session);
 
     await recordAudit({
       action: `wallet.${type}`,
@@ -495,7 +598,7 @@ export const activateCustomer = withTransaction(async (req, res, next, session) 
       entityId: childLicense._id,
       tenantId,
       entityLabel: `${customer.name} · ${plan.name}`,
-      after: { amount, billingCycle, balance: entry.balanceAfter },
+      after: { amount, billingCycle, users, balance: entry.balanceAfter, salesPerson: salesPerson?.name || null },
       subjectUserIds: [customer._id],
       req,
     });
