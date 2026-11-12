@@ -15,6 +15,7 @@ export const SCREEN_MODULES = {
   "/partner-program": "partners",
   "/user-management": "users",
   "/customer-support": "support",
+  "/feedback": "support",
   "/api-keys": "settings",
   "/organization": "settings",
   "/audit-log": "settings",

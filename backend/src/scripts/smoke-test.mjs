@@ -740,6 +740,60 @@ const run = async () => {
     await mustCreate("DELETE cors origin", "DELETE", `/api/cors-config/${corsId}`, { token: companyToken });
   }
 
+  // ---------------------------------------------------------------- FEEDBACK
+  const fbCode = p1.json?.product?.productId;
+  const fbPre = await fetch(`${BASE}/api/public/feedback/${fbCode}`, {
+    method: "OPTIONS",
+    headers: { Origin: "https://any-product-site.example", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type" },
+  });
+  check(
+    "Feedback: any website may post the form (open CORS, no credentials)",
+    fbPre.status === 204 && fbPre.headers.get("access-control-allow-origin") === "*" && /POST/.test(fbPre.headers.get("access-control-allow-methods") || ""),
+    `got ${fbPre.status}`
+  );
+  const fbMsg = `Dark mode please ${stamp}`;
+  const fbSent = await call("POST", `/api/public/feedback/${fbCode}`, {
+    body: { rating: 4, category: "idea", message: fbMsg, name: "Visitor", email: custEmail.toUpperCase(), pageUrl: "https://geotrack.example/pricing" },
+  });
+  check("Feedback: the website form sends feedback (201)", fbSent.status === 201, `got ${fbSent.status}: ${JSON.stringify(fbSent.json).slice(0, 120)}`);
+  const fbEmpty = await call("POST", `/api/public/feedback/${fbCode}`, { body: { category: "idea" } });
+  check("Feedback: no rating and no message is refused (400)", fbEmpty.status === 400, `got ${fbEmpty.status}`);
+  const fbBadRating = await call("POST", `/api/public/feedback/${fbCode}`, { body: { rating: 9, message: "too many stars" } });
+  check("Feedback: a rating outside 1-5 is refused (400)", fbBadRating.status === 400, `got ${fbBadRating.status}`);
+  const fbUnknown = await call("POST", "/api/public/feedback/NO_SUCH_PRODUCT", { body: { rating: 5 } });
+  check("Feedback: an unknown product code is refused (404)", fbUnknown.status === 404, `got ${fbUnknown.status}`);
+  const fbSpam = await call("POST", `/api/public/feedback/${fbCode}`, { body: { message: `spam ${stamp}`, website: "http://spam.example" } });
+  check("Feedback: a bot filling the hidden field gets a normal answer", fbSpam.status === 201, `got ${fbSpam.status}`);
+
+  const fbList = await call("GET", `/api/feedback?q=${encodeURIComponent(fbMsg)}`, { token: companyToken });
+  const fbItem = fbList.json?.feedback?.[0];
+  check(
+    "Feedback: it arrives in Licentic, filed under the product and linked to the customer with that email",
+    fbList.status === 200 && fbList.json.total === 1 && fbItem?.product?.name === "GeoTrack" && fbItem?.rating === 4 && fbItem?.status === "new" && String(fbItem?.customer?.id) === String(custId),
+    `got ${fbList.status}: ${JSON.stringify(fbList.json).slice(0, 220)}`
+  );
+  const fbSpamList = await call("GET", `/api/feedback?q=${encodeURIComponent(`spam ${stamp}`)}&status=all`, { token: companyToken });
+  check("Feedback: the bot's message was not stored", fbSpamList.json?.total === 0, `total=${fbSpamList.json?.total}`);
+  const fbSummary = await call("GET", "/api/feedback/summary", { token: companyToken });
+  check(
+    "Feedback: summary counts responses, the average rating and each product",
+    fbSummary.status === 200 && fbSummary.json.total >= 1 && fbSummary.json.averageRating >= 1 && (fbSummary.json.products || []).some((p) => p.name === "GeoTrack"),
+    JSON.stringify(fbSummary.json).slice(0, 200)
+  );
+  const fbCount = await call("GET", "/api/feedback/count", { token: companyToken });
+  check("Feedback: the sidebar count of new feedback", fbCount.status === 200 && fbCount.json.count >= 1, JSON.stringify(fbCount.json));
+  const fbPatch = await call("PATCH", `/api/feedback/${fbItem?.id}`, { token: companyToken, body: { status: "planned", note: "On the roadmap" } });
+  check("Feedback: status and internal note saved", fbPatch.status === 200 && fbPatch.json?.feedback?.status === "planned" && fbPatch.json?.feedback?.note === "On the roadmap" && !!fbPatch.json?.feedback?.handledBy, `got ${fbPatch.status}`);
+  const fbBadStatus = await call("PATCH", `/api/feedback/${fbItem?.id}`, { token: companyToken, body: { status: "deleted" } });
+  check("Feedback: an unknown status is refused (400)", fbBadStatus.status === 400, `got ${fbBadStatus.status}`);
+  const fbCsv = await fetch(`${BASE}/api/feedback/export?q=${encodeURIComponent(fbMsg)}`, { headers: { Authorization: `Bearer ${companyToken}` } });
+  const fbCsvText = await fbCsv.text();
+  check("Feedback: CSV export", fbCsv.status === 200 && /text\/csv/.test(fbCsv.headers.get("content-type") || "") && fbCsvText.includes(fbMsg) && fbCsvText.includes("On the roadmap"), `got ${fbCsv.status}`);
+  const fbCust = await call("GET", "/api/feedback", { token: custToken });
+  check("Feedback: customers can't read the organization's feedback (403)", fbCust.status === 403, `got ${fbCust.status}`);
+  const fbAnon = await call("GET", "/api/feedback");
+  check("Feedback: the list needs a sign-in (401)", fbAnon.status === 401, `got ${fbAnon.status}`);
+
   // ---------------------------------------------------------------- ALERTS
   await mustCreate("GET partner allocations alerts", "GET", "/api/alerts/partner-allocations", { token: companyToken });
   await mustCreate("GET unread count", "GET", "/api/alerts/unread-count", { token: companyToken });
@@ -1163,6 +1217,8 @@ const run = async () => {
   const tokenB = ownerBAccept.json?.token;
   check("P2: the owner can't sign in until they accept; accepting chooses the password and signs in", ownerBNoPw.status === 401 && ownerBAccept.status === 200 && !!tokenB, `${ownerBNoPw.status}/${ownerBAccept.status}`);
 
+  const fbB = await call("GET", `/api/feedback?status=all&q=${encodeURIComponent(fbMsg)}`, { token: tokenB });
+  check("P2: another organization doesn't see this organization's feedback", fbB.status === 200 && fbB.json?.total === 0, `got ${fbB.status}: total=${fbB.json?.total}`);
   const corsB = await call("POST", "/api/cors-config", { token: tokenB, body: { origin: "https://org-b-site.example" } });
   check("P2: another organization's owner can't open the API to a website (403)", corsB.status === 403, `got ${corsB.status}`);
   const productB = await mustCreate("P2: org B creates a product", "POST", "/api/product/create", {
@@ -1280,6 +1336,8 @@ const run = async () => {
     staffLics.status === 200 && (staffLics.json?.licenses || []).length === (ownerLics.json?.licenses || []).length && (ownerLics.json?.licenses || []).length > 0,
     `owner ${ownerLics.json?.licenses?.length} / staff ${staffLics.status} ${staffLics.json?.licenses?.length}`
   );
+  const staffFeedback = await call("GET", "/api/feedback", { token: staffToken });
+  check("Staff: feedback needs the Support section (403)", staffFeedback.status === 403, `got ${staffFeedback.status}`);
   const staffDash = await call("GET", "/api/dashboard/overview", { token: staffToken });
   check("Staff: reports module allowed", staffDash.status === 200, `got ${staffDash.status}`);
   const staffProducts = await call("POST", "/api/licenseType/create", { token: staffToken, body: { name: "Staff Plan" } });
@@ -1466,6 +1524,15 @@ const run = async () => {
   check("P4 v1: unknown API key -> 401 INVALID_API_KEY", v1BadKey.status === 401 && v1BadKey.json?.error?.code === "INVALID_API_KEY", JSON.stringify(v1BadKey.json));
   const bearer = await fetch(`${BASE}/api/v1/licenses/${p4Key}`, { headers: { Authorization: `Bearer ${apiKeyA}` } });
   check("P4 v1: Authorization: Bearer works too", bearer.status === 200, `got ${bearer.status}`);
+
+  const appMsg = `Great app ${stamp}`;
+  const v1Fb = await v1call("POST", "/feedback", { licenseKey: p4Key, rating: 5, category: "praise", message: appMsg });
+  check("P4 v1: feedback from inside the software (201)", v1Fb.status === 201 && !!v1Fb.json?.id, `got ${v1Fb.status}: ${JSON.stringify(v1Fb.json)}`);
+  const v1FbNoProduct = await v1call("POST", "/feedback", { rating: 5 });
+  check("P4 v1: feedback without a license key or product code -> 400", v1FbNoProduct.status === 400 && v1FbNoProduct.json?.error?.code === "PRODUCT_REQUIRED", JSON.stringify(v1FbNoProduct.json));
+  const v1FbList = await call("GET", `/api/feedback?q=${encodeURIComponent(appMsg)}`, { token: companyToken3 });
+  const v1FbItem = v1FbList.json?.feedback?.[0];
+  check("P4 v1: in-app feedback is marked as from the app and tied to the license's customer", v1FbItem?.source === "app" && !!v1FbItem?.customer && v1FbItem?.rating === 5, JSON.stringify(v1FbList.json).slice(0, 200));
 
   const v1Valid = await v1call("POST", "/licenses/validate", { licenseKey: p4Key });
   check(

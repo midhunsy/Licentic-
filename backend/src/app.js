@@ -56,6 +56,8 @@ import { sanitizeBody } from "./middleware/sanitize.middleware.js";
 import stockRequestRoutes from "./routes/stockRequest.routes.js";
 import walletRoutes from "./routes/wallet.routes.js";
 import { publicCors, getPublicPricing, getPricingWidget, getCheckoutPlan } from "./controllers/publicPricing.controller.js";
+import { submitPublicFeedback, getFeedbackWidget } from "./controllers/feedback.controller.js";
+import feedbackRoutes from "./routes/feedback.routes.js";
 
 const app = express();
 
@@ -114,6 +116,9 @@ app.use("/api/public", publicCors);
 app.get("/api/public/pricing/:code", rateLimiter(600, 5), getPublicPricing);
 app.get("/api/public/pricing-widget.js", rateLimiter(600, 5), getPricingWidget);
 app.get("/api/public/checkout/:licenseId", rateLimiter(600, 5), getCheckoutPlan);
+// Feedback forms on product websites: any site may post (no cookies), 20 per hour per visitor
+app.post("/api/public/feedback/:code", rateLimiter(20, 60), submitPublicFeedback);
+app.get("/api/public/feedback-widget.js", rateLimiter(600, 5), getFeedbackWidget);
 
 app.use(
   cors({
@@ -177,6 +182,7 @@ app.use("/api/activity", activityRoutes); // activity log for every role, scoped
 app.use("/api/commissions", commissionRoutes); // partner commissions: rates, earnings, payouts
 app.use("/api/stock-requests", stockRequestRoutes); // partners asking their upline for more licenses
 app.use("/api/wallet", walletRoutes); // partners' prepaid credit
+app.use("/api/feedback", feedbackRoutes); // what customers say about each product
 app.use("/api", organizationRoutes); // /organization/me, /organizations, /api-keys, /audit-logs
 
 // ==========================================

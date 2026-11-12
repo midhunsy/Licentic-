@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import {
+import { MessageSquareText,
   Home, Key, Plus, Users, Settings, Menu, X, Building2,
   UserCog, User as UserIcon, LogOut, Network, Share2,
   History, Package, FileType, Clock, Headphones,
@@ -58,6 +58,7 @@ const navLinks = [
   { to: "/hierarchy-view",      label: "Hierarchy View",      icon: Network,    roles: ["company","distributor","channel_partner"] },
   { to: "/partner-program",     label: "Partner Program",     icon: Network,    roles: ["company","distributor"],                  badge: "partner" },
   { to: "/customer-support",    label: "Customer Support",    icon: Headphones, roles: ["company"],                                badge: "support" },
+  { to: "/feedback",            label: "Feedback",            icon: MessageSquareText, roles: ["company"],                         badge: "feedback" },
   { to: "/developers",          label: "Developers",          icon: Code2,      roles: ["company"] },
   { to: "/api-keys",            label: "API Keys",            icon: KeyRound,   roles: ["company"] },
   { to: "/organization",        label: "Organization",        icon: Building2,  roles: ["company"] },
@@ -78,6 +79,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
   const [supportCount,        setSupportCount]        = useState(0);
   const [partnerProgramCount, setPartnerProgramCount] = useState(0);
   const [stockCount,          setStockCount]          = useState(0);
+  const [feedbackCount,       setFeedbackCount]       = useState(0);
   const [hoveredIndex,        setHoveredIndex]        = useState(null);
 
   const RoleIcon         = roleIcons[user.role]     || UserIcon;
@@ -146,6 +148,16 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
       if (user.role !== "company" && user.role !== "distributor" && !staffCan(user, "licenses")) return;
       try { const r = await API.get("/api/stock-requests/count"); setStockCount(r.data.count || 0); }
       catch (e) { console.error("Error fetching stock requests count:", e); }
+    };
+    fn(); const id = setInterval(fn, 60000); return () => clearInterval(id);
+  }, [user]);
+
+  // New product feedback (the organization, staff with Support)
+  useEffect(() => {
+    const fn = async () => {
+      if (user.role !== "company" && !staffCan(user, "support")) return;
+      try { const r = await API.get("/api/feedback/count"); setFeedbackCount(r.data.count || 0); }
+      catch (e) { console.error("Error fetching feedback count:", e); }
     };
     fn(); const id = setInterval(fn, 60000); return () => clearInterval(id);
   }, [user]);
@@ -240,6 +252,7 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
               else if (link.badge === "support") badgeCount = supportCount;
               else if (link.badge === "partner") badgeCount = partnerProgramCount;
               else if (link.badge === "stock") badgeCount = stockCount;
+              else if (link.badge === "feedback") badgeCount = feedbackCount;
               const showBadge = link.badge && badgeCount > 0;
               const isHovered = hoveredIndex === index;
 

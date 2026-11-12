@@ -16,6 +16,7 @@ import {
   listDevices,
   recordUsage,
   heartbeat,
+  submitFeedback,
   v1ErrorHandler,
 } from "../controllers/v1.controller.js";
 
@@ -47,6 +48,7 @@ router.post("/licenses/:licenseKey/deactivate", deactivateDevice);
 router.post("/licenses/:licenseKey/usage", recordUsage);
 router.post("/licenses/:licenseKey/heartbeat", heartbeat);
 router.get("/customers/:email/licenses", listCustomerLicenses);
+router.post("/feedback", submitFeedback);
 
 router.use((req, res, next) => next(new V1Error(404, "NOT_FOUND", `No API v1 route ${req.method} ${req.path}`)));
 router.use(v1ErrorHandler);

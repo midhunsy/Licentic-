@@ -14,7 +14,7 @@ export const STAFF_MODULES = {
   partners: "Partner program applications",
   users: "Distributors, channel partners and customers",
   payments: "Transactions, refunds, partner commissions and wallets",
-  support: "Support tickets",
+  support: "Support tickets and product feedback",
   reports: "Dashboards, analytics, alerts and exports",
   settings: "Organization details, API keys, CORS and audit log",
 };
@@ -38,6 +38,7 @@ const MODULE_ROUTES = [
   ["/api/heartbeat", "licenses"],
   ["/api/external", "licenses"],
   ["/api/partner-program", "partners"],
+  ["/api/feedback", "support"],
   // The recipient picker on Allocate License belongs with the licenses screens
   ["/api/user/role-users", "licenses"],
   ["/api/user", "users"],

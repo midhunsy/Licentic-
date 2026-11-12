@@ -12,6 +12,7 @@ import Product from "../models/product.model.js";
 import { licensePayload, emitLicenseEvent } from "../services/webhook.service.js";
 import { normalizeEmail } from "../utils/projectScope.js";
 import logger from "../config/logger.config.js";
+import { cleanFeedback, recordFeedback } from "../services/feedback.service.js";
 
 export class V1Error extends Error {
   constructor(status, code, message) {
@@ -217,6 +218,36 @@ export const heartbeat = v1(async (req, res) => {
   touch(license);
   const state = evaluate(license);
   res.status(200).json({ ...state, status: license.status, endDate: license.endDate, checkedAt: new Date().toISOString() });
+});
+
+/**
+ * POST /api/v1/feedback { licenseKey? | productCode?, rating?, category?, message?, name?, email? }
+ * Feedback sent from inside the software. With a license key it is tied to that license and its
+ * customer; otherwise name the product by its code (a product-scoped key names it already).
+ */
+export const submitFeedback = v1(async (req, res) => {
+  const body = req.body || {};
+  let license = null;
+  let product = null;
+  if (body.licenseKey) {
+    license = await findLicense(req, body.licenseKey);
+    product = await Product.findById(license.productId).select("name productId tenantId").lean();
+  } else {
+    const code = String(body.productCode || "").trim().toUpperCase();
+    const filter = req.integration?.productId ? { _id: req.integration.productId } : code ? { productId: code } : null;
+    if (!filter) throw new V1Error(400, "PRODUCT_REQUIRED", "Send licenseKey, or productCode (the product's code from the Products page)");
+    product = await Product.findOne(filter).select("name productId tenantId").lean();
+  }
+  if (!product) throw new V1Error(404, "PRODUCT_NOT_FOUND", "No product with this code");
+
+  let fields;
+  try {
+    fields = cleanFeedback(body);
+  } catch (err) {
+    throw new V1Error(400, "INVALID_FEEDBACK", err.message);
+  }
+  const saved = await recordFeedback({ product, fields, source: "app", license, userAgent: req.get("user-agent") });
+  res.status(201).json({ id: saved._id, received: true });
 });
 
 // Error shape for everything under /api/v1

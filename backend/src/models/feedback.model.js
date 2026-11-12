@@ -1,0 +1,42 @@
+import mongoose from "mongoose";
+import { tenantPlugin } from "../utils/tenantPlugin.js";
+
+const { Schema } = mongoose;
+
+export const FEEDBACK_CATEGORIES = ["idea", "problem", "praise", "question", "other"];
+export const FEEDBACK_STATUSES = ["new", "reviewed", "planned", "done", "archived"];
+
+/**
+ * What people say about a product: sent from the product's website (the feedback widget, by
+ * product code) or from inside the software (API v1, with the organization's API key).
+ * Belongs to the organization that owns the product.
+ */
+const feedbackSchema = new Schema(
+  {
+    productId: { type: Schema.Types.ObjectId, ref: "product", required: true, index: true },
+    rating: { type: Number, min: 1, max: 5, default: null },
+    category: { type: String, enum: FEEDBACK_CATEGORIES, default: "other" },
+    message: { type: String, trim: true, maxlength: 2000, default: "" },
+    name: { type: String, trim: true, maxlength: 100, default: null },
+    email: { type: String, trim: true, lowercase: true, maxlength: 200, default: null },
+    // The customer account with that email in this organization, when there is one
+    customerId: { type: Schema.Types.ObjectId, ref: "user", default: null, index: true },
+    // Sent from inside the software for this license
+    licenseId: { type: Schema.Types.ObjectId, ref: "License", default: null },
+    source: { type: String, enum: ["website", "app"], default: "website" },
+    pageUrl: { type: String, trim: true, maxlength: 500, default: null },
+    userAgent: { type: String, trim: true, maxlength: 300, default: null },
+
+    status: { type: String, enum: FEEDBACK_STATUSES, default: "new", index: true },
+    note: { type: String, trim: true, maxlength: 1000, default: null }, // internal, never shown to the sender
+    handledBy: { type: Schema.Types.ObjectId, ref: "user", default: null },
+    handledAt: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+
+feedbackSchema.plugin(tenantPlugin);
+feedbackSchema.index({ tenantId: 1, createdAt: -1 });
+feedbackSchema.index({ tenantId: 1, productId: 1, createdAt: -1 });
+
+export default mongoose.model("Feedback", feedbackSchema);

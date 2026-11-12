@@ -30,7 +30,7 @@ const CACHE_SECONDS = 60;
 // Any website may read public pricing (no cookies, no credentials)
 export const publicCors = (req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
   if (req.method === "OPTIONS") return res.sendStatus(204);
@@ -106,7 +106,7 @@ const presentPlan = (plan, pool, registry) => {
   };
 };
 
-const findProduct = (code) => {
+export const findProduct = (code) => {
   const raw = String(code || "").trim();
   if (!raw || raw.length > 60) return null;
   const or = [{ productId: raw.toUpperCase() }];

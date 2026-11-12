@@ -172,7 +172,36 @@ If your backend creates its own Razorpay order, charge what the feed shows: the 
 - A payment lower than its order (by ₹1 or more) issues no license: it is flagged under
   *paid, not fulfilled* in System status, to refund or settle by hand.
 
-## 5. Go-live checklist
+## 5. Collect feedback
+
+Everything sent arrives in the dashboard under **Feedback**, filed under the product (with the
+average rating, filters, status, internal notes and CSV export). **Feedback → Add to a website**
+builds the snippet for each product.
+
+On the website, a floating "Feedback" button (no API key; the product's code names it):
+
+```html
+<script src="https://<dashboard>/api/public/feedback-widget.js" data-product="GEOTRACK_X3QS" async></script>
+```
+
+Or the form inside a page: `<div data-licentic-feedback="GEOTRACK_X3QS"></div>` plus the same
+script without `data-product`. Options: `data-accent`, `data-title`, `data-email`
+(`optional` | `required` | `hidden`), `data-position` (`right` | `left`), and `data-user-name` /
+`data-user-email` when the visitor is signed in. Your own form can post
+`POST /api/public/feedback/<code>` `{ rating 1-5, category idea|problem|praise|question|other,
+message, name, email }` (rating or message required; 20 per hour per visitor).
+
+From inside the software (server side, with the organization API key), tied to the customer:
+
+```bash
+curl -X POST https://<dashboard>/api/v1/feedback -H "x-api-key: lk_..." -H "Content-Type: application/json" \
+  -d '{"licenseKey":"<license key>","rating":5,"category":"idea","message":"..."}'
+```
+
+Without a license key, send `productCode` instead. Feedback whose email matches a customer is
+linked to that customer automatically.
+
+## 6. Go-live checklist
 
 The Developers page shows it per product: features → plans → a pool with stock → API key →
 (optional) webhook → first API call. The full API description is at `/api/docs/openapi.json`.
