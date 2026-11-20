@@ -14,7 +14,13 @@ export default function ProductSelector() {
   useEffect(() => {
     let cancelled = false;
     API.get("/api/product")
-      .then((res) => !cancelled && setProducts(res.data.products || []))
+      .then((res) => {
+        if (cancelled) return;
+        const list = res.data.products || [];
+        setProducts(list);
+        // A remembered filter for a product that no longer exists would hide everything unseen
+        if (selectedProduct?._id && !list.some((p) => p._id === selectedProduct._id)) clearProductFilter();
+      })
       .catch(() => !cancelled && setError("Failed to load products"))
       .finally(() => !cancelled && setLoading(false));
     return () => {

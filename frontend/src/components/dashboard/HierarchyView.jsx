@@ -478,6 +478,11 @@ const handleAlertNavigate = () => {
                       <Pill bg={statusColors.bg} color={statusColors.color} border={statusColors.border}>
                         {node.status}
                       </Pill>
+                      {node.queuedRenewals?.length > 0 && (
+                        <Pill bg={T.skyBg} color={T.blue} border={T.border}>
+                          +{node.queuedRenewals.length} queued{node.queuedRenewals[0].startDate ? `, from ${new Date(node.queuedRenewals[0].startDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}` : ""}
+                        </Pill>
+                      )}
                       {depth > 0 && (
                         <Pill bg={T.offWhite} color={T.textMid} border={T.border}>
                           Level {depth}
@@ -698,6 +703,11 @@ const handleAlertNavigate = () => {
                     <Pill bg={statusColors.bg} color={statusColors.color} border={statusColors.border}>
                       {node.status || "N/A"}
                     </Pill>
+                    {node.queuedRenewals?.length > 0 && (
+                      <div className="mt-1 text-xs" style={{ color: T.blue }} title="A renewal for this customer, queued to start when this license ends">
+                        +{node.queuedRenewals.length} queued{node.queuedRenewals[0].startDate ? `, from ${new Date(node.queuedRenewals[0].startDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}` : ""}
+                      </div>
+                    )}
                   </TableCell>
 
                   {/* Utilization */}

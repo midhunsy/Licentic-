@@ -226,8 +226,32 @@ export const getLicenseHierarchy3 = catchAsync(async (req, res, next) => {
     };
   });
 
+  // A renewal queued behind a customer's current license (same owner, product and pool) is shown
+  // on that license's row, not as a second row for the same customer
+  const current = new Map();
+  filteredLicenses.forEach((lic) => {
+    if (["active", "suspended"].includes(lic.status)) {
+      current.set(`${lic.ownerUserId?._id}:${lic.productId?._id}:${lic.parentLicenseId}`, map[lic._id]);
+    }
+  });
+  const folded = new Set();
+  filteredLicenses.forEach((lic) => {
+    if (lic.status !== "queued") return;
+    const host = current.get(`${lic.ownerUserId?._id}:${lic.productId?._id}:${lic.parentLicenseId}`);
+    if (!host) return;
+    host.queuedRenewals = host.queuedRenewals || [];
+    host.queuedRenewals.push({
+      _id: lic._id,
+      licenseType: lic.licenseTypeId?.name ?? null,
+      startDate: lic.scheduledStartDate || lic.startDate || null,
+      endDate: lic.endDate || null,
+    });
+    folded.add(String(lic._id));
+  });
+
   // Attach children
   filteredLicenses.forEach((lic) => {
+    if (folded.has(String(lic._id))) return;
     if (lic.parentLicenseId && map[lic.parentLicenseId]) {
       map[lic.parentLicenseId].children.push(map[lic._id]);
     }
@@ -239,12 +263,12 @@ export const getLicenseHierarchy3 = catchAsync(async (req, res, next) => {
     // Top-level licenses, plus any whose pool is no longer listed (deleted, or outside the product
     // filter): those used to vanish from the view together with everything under them
     roots = filteredLicenses
-      .filter((l) => !l.parentLicenseId || !map[l.parentLicenseId])
+      .filter((l) => !folded.has(String(l._id)) && (!l.parentLicenseId || !map[l.parentLicenseId]))
       .map((l) => map[l._id]);
   } else {
     // Distributor/Channel Partner sees their allocated licenses as roots
     roots = filteredLicenses
-      .filter((l) => String(l.ownerUserId?._id) === String(loggedInUserId))
+      .filter((l) => !folded.has(String(l._id)) && String(l.ownerUserId?._id) === String(loggedInUserId))
       .map((l) => map[l._id]);
   }
 

@@ -1288,6 +1288,22 @@ const handleDismissWarning = async (licenseId) => {
                       </div>
                     </div>
 
+                    {/* A renewal allocated while this one runs: shown here, not as another customer */}
+                    {alloc.queuedLicenses?.length > 0 && (
+                      <div className="mb-4 flex items-start gap-2 rounded-xl p-3 text-sm" style={{ background: T.skyBg, border: `1px solid ${T.border}` }}>
+                        <Clock className="mt-0.5 h-4 w-4 flex-shrink-0" style={{ color: T.blue }} />
+                        <div style={{ color: T.textDark }}>
+                          {alloc.queuedLicenses.map((q) => (
+                            <div key={q._id}>
+                              <span className="font-semibold">Next: {q.licenseType || "same plan"}</span> queued
+                              {q.startDate ? <>, starts {new Date(q.startDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</> : null}
+                              {q.endDate ? <span style={{ color: T.textMid }}> · until {new Date(q.endDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span> : null}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Suspension reason */}
                     {alloc.status === "suspended" && alloc.suspensionReason && (
                       <div className="mb-4 p-3 rounded-xl" style={{ background: T.redSoft, border: `1px solid #FECACA` }}>

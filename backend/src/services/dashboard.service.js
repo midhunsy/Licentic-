@@ -3,6 +3,7 @@ import ApiError from "../utils/ApiError.js";
 import { checkOwner } from "../utils/checkOwner.js";
 import Product from "../models/product.model.js";
 import userModel from "../models/user.model.js";
+import { oneEntryPerCustomerProduct } from "./licenseGrouping.service.js";
 
 // ============================================================================
 // HELPER: Generate Monthly Trend for Distributor
@@ -480,18 +481,23 @@ export const getPartnerCustomersService = async (partnerUserId, productId = null
     })
     .lean();
 
-  const customers = customerLicenses
-    .filter(l => l.ownerUserId?.role === "customer")
-    .map(license => ({
-      customerName: license.ownerUserId?.name || "Unknown",
-      customerEmail: license.ownerUserId?.email || "N/A",
-      productName: license.productId?.name || "N/A",
-      licenseType: license.licenseTypeId?.name || "N/A",
-      licensesAllocated: license.totalUnits || 0,
-      status: license.status 
+  // One row per customer per product (queued renewals and older licenses fold into it)
+  const customers = oneEntryPerCustomerProduct(customerLicenses.filter(l => l.ownerUserId?.role === "customer"))
+    .map(license => {
+      const status = license.status
         ? license.status.charAt(0).toUpperCase() + license.status.slice(1).toLowerCase()
-        : "Unknown"
-    }));
+        : "Unknown";
+      const queued = license.queuedLicenses.length;
+      return {
+        customerName: license.ownerUserId?.name || "Unknown",
+        customerEmail: license.ownerUserId?.email || "N/A",
+        productName: license.productId?.name || "N/A",
+        licenseType: license.licenseTypeId?.name || "N/A",
+        licensesAllocated: license.totalUnits || 0,
+        status: queued ? `${status} (+${queued} queued)` : status,
+        queuedLicenses: license.queuedLicenses,
+      };
+    });
 
   return { customers };
 };

@@ -15,6 +15,7 @@ import { sendAllocationEmails, sendLicenseActivatedEmail, sendAllocationConfirme
 import { LICENSE_TYPE_TO_TIER, PRODUCT_TIER_MAP } from "../../config/planHierarchy.js";
 import { getProductTiers } from "../../services/productTierStore.js";
 import { recordAudit } from "../../services/audit.service.js";
+import { oneEntryPerCustomerProduct } from "../../services/licenseGrouping.service.js";
 
 // ----------------------------------------------------------------------
 // LiCENSE Allocation
@@ -925,6 +926,11 @@ export const getCustomerAllocations = catchAsync(async (req, res, next) => {
     });
   }
 
+  // One entry per customer per product: a renewal queued behind the current license is shown on
+  // that license, not as another customer
+  const queuedAllocations = customerLicenses.filter((l) => l.status === "queued").length;
+  customerLicenses = oneEntryPerCustomerProduct(customerLicenses);
+
   // ============================================================================
   // Calculate Overview (Product → License Type)
   // ============================================================================
@@ -975,6 +981,7 @@ export const getCustomerAllocations = catchAsync(async (req, res, next) => {
     overview: {
       totalAllocations,
       totalCustomers: uniqueCustomers.size,
+      queuedAllocations,
       productWise,
     },
     allocations: customerLicenses,
