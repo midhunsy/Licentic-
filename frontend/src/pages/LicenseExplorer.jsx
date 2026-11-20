@@ -13,6 +13,7 @@ import { useAuth } from "@/context/AuthContext";
 import { downloadFile } from "@/lib/payments";
 import { effectiveRole } from "@/lib/access";
 import { ZONES, STATE_OPTIONS } from "@/lib/zones";
+import { LAST_SEEN_OPTIONS, seenAgo } from "@/lib/lastSeen";
 
 const STATUS_STYLE = {
   active: "bg-green-100 text-green-800",
@@ -25,7 +26,7 @@ const STATUS_STYLE = {
   upgraded: "bg-violet-100 text-violet-800",
 };
 const STATUS_CHIPS = ["active", "queued", "suspended", "expired", "revoked", "renewed"];
-const FILTER_KEYS = ["q", "productId", "planId", "status", "ownerRole", "partnerId", "organizationId", "expiringInDays", "autoRenew", "kind", "zone", "state", "expiresFrom", "expiresTo", "createdFrom", "createdTo", "sort", "order", "page", "limit"];
+const FILTER_KEYS = ["q", "productId", "planId", "status", "ownerRole", "partnerId", "organizationId", "expiringInDays", "autoRenew", "lastSeen", "kind", "zone", "state", "expiresFrom", "expiresTo", "createdFrom", "createdTo", "sort", "order", "page", "limit"];
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—");
 const errorMessage = (err, fallback) => err.response?.data?.message || fallback;
@@ -463,6 +464,9 @@ export default function LicenseExplorer() {
                 <option value="true">On</option>
                 <option value="false">Off</option>
               </Select>
+              <Select label="Last seen" value={filters.lastSeen} onChange={(v) => setFilter("lastSeen", v)}>
+                {LAST_SEEN_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </Select>
               <Select label="Type" value={filters.kind} onChange={(v) => setFilter("kind", v)}>
                 <option value="">Pools and allocations</option>
                 <option value="allocated">Allocated licenses</option>
@@ -537,7 +541,11 @@ export default function LicenseExplorer() {
                         <div className="text-xs text-gray-500">{r.owner?.email}{r.owner?.role && r.owner.role !== "customer" ? ` · ${r.owner.role.replace("_", " ")}` : ""}</div>
                       </TableCell>
                       <TableCell>{r.product?.name || "—"}<div className="text-xs text-gray-500">{r.plan?.name}</div></TableCell>
-                      <TableCell><Badge className={STATUS_STYLE[r.status] || ""}>{r.status}</Badge>{r.autoRenew && <div className="text-xs text-gray-500 mt-1">auto-renew</div>}</TableCell>
+                      <TableCell>
+                        <Badge className={STATUS_STYLE[r.status] || ""}>{r.status}</Badge>
+                        {r.autoRenew && <div className="text-xs text-gray-500 mt-1">auto-renew</div>}
+                        {r.kind !== "pool" && <div className="text-xs text-gray-500 mt-1" title={r.lastSeenAt ? new Date(r.lastSeenAt).toLocaleString("en-IN") : "The product app hasn't checked in for this license"}>{seenAgo(r.lastSeenAt) ? `seen ${seenAgo(r.lastSeenAt)}` : "never seen"}</div>}
+                      </TableCell>
                       <TableCell>{fmtDate(r.endDate)}<div><DaysLeft days={r.daysLeft} status={r.status} /></div></TableCell>
                       <TableCell>{r.users ? `${r.users.used}/${r.users.limit}` : "—"}</TableCell>
                       <TableCell className="text-xs">{r.allocatedBy ? `${r.allocatedBy.name}` : "Direct"}</TableCell>

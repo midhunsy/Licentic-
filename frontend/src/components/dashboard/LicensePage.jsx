@@ -31,6 +31,7 @@ import AlertBell from "@/components/other/AlertBell";
 import { effectiveRole } from "@/lib/access";
 import { T } from "./theme";
 import { Card3D } from "./kit";
+import { LAST_SEEN_OPTIONS, matchesLastSeen, seenAgo } from "@/lib/lastSeen";
 
 // ============================================================
 // THEME PALETTE
@@ -383,6 +384,7 @@ export default function LicenseCards() {
   const [statusFilter, setStatusFilter] = useState("all");
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
+  const [lastSeenFilter, setLastSeenFilter] = useState(""); // when the product app last checked in
 
   const [suspendDialog, setSuspendDialog] = useState({ open: false, license: null, reason: "" });
   const [reactivateDialog, setReactivateDialog] = useState({ open: false, license: null });
@@ -795,6 +797,7 @@ const handleDismissWarning = async (licenseId) => {
     if (statusFilter === "suspended" && alloc.status !== "suspended") return false;
     if (filter.product && alloc.productId?.name !== filter.product) return false;
     if (filter.type && alloc.licenseTypeId?.name !== filter.type) return false;
+    if (!matchesLastSeen(alloc.lastSeenAt, lastSeenFilter)) return false;
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase().trim();
       const name = alloc.ownerUserId?.name?.toLowerCase() || "";
@@ -1192,7 +1195,11 @@ const handleDismissWarning = async (licenseId) => {
               {statusFilter === "active" ? "Currently active license allocations and usage" : statusFilter === "suspended" ? "Currently suspended license allocations" : "Detailed view of your current license allocations and usage"}
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <select value={lastSeenFilter} onChange={(e) => { setLastSeenFilter(e.target.value); resetPage(); }} aria-label="Last seen"
+              className="h-10 rounded-xl px-3 text-sm" style={{ border: `2px solid ${T.border}`, background: T.offWhite, color: T.textDark }}>
+              {LAST_SEEN_OPTIONS.map(([v, l]) => <option key={v} value={v}>{v ? l : "Last seen: any time"}</option>)}
+            </select>
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: T.textLight }} />
               <Input type="text" placeholder="Search by name or email..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
@@ -1285,6 +1292,10 @@ const handleDismissWarning = async (licenseId) => {
                             </span>
                           </div>
                         )}
+                        <div className="text-xs" style={{ color: alloc.lastSeenAt ? T.textMid : T.textLight }}
+                          title={alloc.lastSeenAt ? `The product app last checked in ${new Date(alloc.lastSeenAt).toLocaleString("en-IN")}` : "The product app hasn't checked in for this license yet"}>
+                          {alloc.lastSeenAt ? `Seen ${seenAgo(alloc.lastSeenAt)}` : "Never seen"}
+                        </div>
                       </div>
                     </div>
 

@@ -14,6 +14,7 @@ import Transaction from "../models/transaction.model.js";
 import ApiError from "../utils/ApiError.js";
 import catchAsync from "../utils/catchAsync.js";
 import { ZONES, stateCodesInZone, toStateCode, stateName, zoneOf } from "../utils/zones.js";
+import { LAST_SEEN, lastSeenCondition } from "../utils/lastSeen.js";
 
 const { ObjectId } = mongoose.Types;
 const oid = (v) => (mongoose.isValidObjectId(v) ? new ObjectId(String(v)) : null);
@@ -93,6 +94,11 @@ const buildFilters = async (req) => {
   const createdTo = asDate(q.createdTo, "createdTo");
   if (createdFrom || createdTo) {
     match.createdAt = { ...(createdFrom ? { $gte: createdFrom } : {}), ...(createdTo ? { $lte: new Date(createdTo.getTime() + DAY - 1) } : {}) };
+  }
+  // When the product app last checked in for the license
+  if (q.lastSeen) {
+    if (!LAST_SEEN.includes(q.lastSeen)) throw new ApiError(400, `lastSeen must be one of ${LAST_SEEN.join(", ")}`);
+    match.lastSeenAt = lastSeenCondition(q.lastSeen); // null = never seen
   }
   if (q.autoRenew === "true") match["autoRenew.enabled"] = true;
   if (q.autoRenew === "false") match["autoRenew.enabled"] = { $ne: true };

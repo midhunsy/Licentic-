@@ -1916,6 +1916,17 @@ const run = async () => {
     byKey.status === 200 && byKey.json?.total === 1 && byKey.json?.rows?.[0]?.licenseKey === p4Key && byKey.json.rows[0].owner?.email === p4Email,
     `got ${byKey.status} total=${byKey.json?.total}`
   );
+  // Last seen: the app checked in for this license a moment ago (the heartbeat above)
+  const seenRows = async (v) => ((await call("GET", `/api/reports/licenses?q=${encodeURIComponent(p4Key)}&lastSeen=${v}`, { token: companyToken3 })).json?.rows || []).length;
+  const [seen24, seen7, idle7, never] = [await seenRows("24h"), await seenRows("7d"), await seenRows("idle7"), await seenRows("never")];
+  const badSeen = await call("GET", "/api/reports/licenses?lastSeen=yesterday", { token: companyToken3 });
+  check(
+    "License explorer: last seen filter (seen in 24 h and 7 days; not idle, not never; unknown value refused)",
+    seen24 === 1 && seen7 === 1 && idle7 === 0 && never === 0 && badSeen.status === 400,
+    `24h=${seen24} 7d=${seen7} idle7=${idle7} never=${never} bad=${badSeen.status}`
+  );
+  const neverRows = (await call("GET", "/api/reports/licenses?lastSeen=never&kind=allocated&limit=100", { token: companyToken3 })).json?.rows || [];
+  check("License explorer: \"never seen\" lists only licenses the app never checked in for", neverRows.length > 0 && neverRows.every((r) => !r.lastSeenAt), `n=${neverRows.length}`);
   const byName = await call("GET", `/api/reports/licenses?q=${encodeURIComponent(`p4buyer${stamp}`)}`, { token: companyToken3 });
   check("P4 explorer: find by part of the customer's email", (byName.json?.rows || []).some((r) => r.licenseKey === p4Key), `total=${byName.json?.total}`);
   const invNo = paidHit?.data?.payment?.invoiceNumber;
