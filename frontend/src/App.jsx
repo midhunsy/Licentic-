@@ -40,6 +40,8 @@ const CheckoutPage = lazy(() => import("./pages/CheckoutPage"));
 const AcceptInvitePage = lazy(() => import("./pages/AcceptInvitePage"));
 const StockRequestsPage = lazy(() => import("./pages/StockRequestsPage"));
 const FeedbackPage = lazy(() => import("./pages/FeedbackPage"));
+const ReferralsPage = lazy(() => import("./pages/ReferralsPage"));
+const ReferralRedirect = lazy(() => import("./pages/ReferralRedirect"));
 const BulkImportPage = lazy(() => import("./pages/BulkImportPage"));
 const WalletPage = lazy(() => import("./pages/WalletPage"));
 const WalletsAdminPage = lazy(() => import("./pages/WalletsAdminPage"));
@@ -93,6 +95,7 @@ const App = () => {
             <Route path="/not-authorized" element={<NotAuthorized />} />
             {/* Hosted checkout: product websites link "Buy" here (public, no sign-in needed) */}
             <Route path="/buy/:licenseId" element={<CheckoutPage />} />
+            <Route path="/r/:code" element={<ReferralRedirect />} />
             {/* Invitation link: the person chooses their own password */}
             <Route path="/accept-invite/:token" element={<AcceptInvitePage />} />
 
@@ -123,6 +126,7 @@ const App = () => {
               <Route path="stock-requests" element={guarded(PARTNERS, <StockRequestsPage />, "/stock-requests")} />
               <Route path="customer-support" element={guarded(["company"], <CustomerSupport />, "/customer-support")} />
               <Route path="feedback" element={guarded(["company"], <FeedbackPage />, "/feedback")} />
+              <Route path="referrals" element={guarded(["company", "distributor", "channel_partner"], <ReferralsPage />, "/referrals")} />
               <Route path="bulk-import" element={guarded(PARTNERS, <BulkImportPage />, "/bulk-import")} />
               <Route path="licenseType" element={guarded(["company"], <LicenseTypePage />, "/licenseType")} />
               <Route path="create-license" element={guarded(["company"], <CreateLicensePage />, "/create-license")} />

@@ -172,6 +172,13 @@ If your backend creates its own Razorpay order, charge what the feed shows: the 
 - A payment lower than its order (by ₹1 or more) issues no license: it is flagged under
   *paid, not fulfilled* in System status, to refund or settle by hand.
 
+### Partner referrals on your site
+
+Partners' referral links bring visitors to your site with `?ref=<code>`. The pricing widget keeps that
+code for 30 days and adds it to Licentic checkout links (with your own `data-buy-url`, use `{ref}`).
+If your backend creates purchases itself, pass the code on: `POST /api/lms/purchase-license`
+`{ ..., "ref": "<code>" }`. The purchase, and the customer from then on, is credited to the partner.
+
 ## 5. Collect feedback
 
 Everything sent arrives in the dashboard under **Feedback**, filed under the product (with the

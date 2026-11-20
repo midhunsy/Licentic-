@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { currentReferral } from "@/lib/referral";
 import { Loader2, ShieldCheck, CheckCircle2, AlertTriangle, Lock, Check } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,8 @@ export default function CheckoutPage() {
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [cycle, setCycle] = useState(params.get("cycle") || "monthly");
+  // A partner referral (?ref=, or a referral link opened in the last 30 days) credits this purchase
+  const [referral] = useState(() => currentReferral(params.get("ref")));
   const [form, setForm] = useState({ name: signedInCustomer?.name || "", email: signedInCustomer?.email || "", password: "" });
   const [step, setStep] = useState("form"); // form | paying | done
   const [error, setError] = useState(null);
@@ -62,6 +65,7 @@ export default function CheckoutPage() {
         email: form.email.trim(),
         licenseId,
         billingCycle: cycle,
+        ...(referral ? { ref: referral } : {}),
         ...(form.password && !signedInCustomer ? { password: form.password } : {}),
       });
       const info = started.data || {};

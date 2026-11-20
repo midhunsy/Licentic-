@@ -222,6 +222,12 @@ const transactionSchema = new mongoose.Schema(
     },
 
     notes: mongoose.Schema.Types.Mixed,
+    // The referral link this purchase came through (or the customer's own referrer)
+    referral: {
+      linkId: { type: mongoose.Schema.Types.ObjectId, ref: "ReferralLink", default: undefined },
+      partnerId: { type: mongoose.Schema.Types.ObjectId, ref: "user", default: undefined },
+      code: { type: String, default: undefined },
+    },
     rawResponse: Object,
   },
   { timestamps: true }

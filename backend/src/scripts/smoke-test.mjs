@@ -820,6 +820,142 @@ const run = async () => {
   const fbAnon = await call("GET", "/api/feedback");
   check("Feedback: the list needs a sign-in (401)", fbAnon.status === 401, `got ${fbAnon.status}`);
 
+  // ---------------------------------------------------------------- REFERRALS (partners share links; track only)
+  const refOpts = await call("GET", "/api/referrals/options", { token: cpToken });
+  check(
+    "Referrals: a partner sees the products and plans to link to",
+    refOpts.status === 200 && (refOpts.json?.products || []).some((p) => (p.plans || []).some((pl) => String(pl.licenseId) === String(rootId))),
+    `got ${refOpts.status}: ${JSON.stringify(refOpts.json).slice(0, 160)}`
+  );
+  const refLink = await call("POST", "/api/referrals/links", { token: cpToken, body: { productId, label: "WhatsApp group", landing: { type: "checkout", licenseId: rootId } } });
+  const refCode = refLink.json?.link?.code;
+  check(
+    "Referrals: a partner creates a link (a short code and a share URL)",
+    refLink.status === 201 && /^[A-Z2-9]{8}$/.test(refCode || "") && (refLink.json?.link?.shareUrl || "").endsWith(`/r/${refCode}`),
+    `got ${refLink.status}: ${JSON.stringify(refLink.json).slice(0, 160)}`
+  );
+  // The organization's reward program: 10% of each payment (pre-GST) for 12 months, payable at once, 10% TDS
+  const refProgCp = await call("PUT", "/api/referrals/program", { token: cpToken, body: { enabled: true } });
+  check("Referral rewards: only the organization sets the program (403)", refProgCp.status === 403, `got ${refProgCp.status}`);
+  const refBadProg = await call("PUT", "/api/referrals/program", { token: companyToken, body: { enabled: true, reward: { type: "percent", value: 150 } } });
+  check("Referral rewards: a percentage over 100 is refused (400)", refBadProg.status === 400, `got ${refBadProg.status}`);
+  const refProg = await call("PUT", "/api/referrals/program", {
+    token: companyToken,
+    body: { enabled: true, reward: { type: "percent", value: 10 }, appliesTo: "recurring", recurringMonths: 12, holdDays: 0, tdsRate: 10, terms: "Paid monthly to your bank account." },
+  });
+  check("Referral rewards: the organization turns the program on", refProg.status === 200 && refProg.json?.settings?.enabled === true, `got ${refProg.status}: ${JSON.stringify(refProg.json).slice(0, 160)}`);
+  const refProgView = await call("GET", "/api/referrals/program", { token: cpToken });
+  check(
+    "Referral rewards: a partner sees their reward and the terms",
+    refProgView.status === 200 && refProgView.json?.program?.enabled === true && /10%/.test(refProgView.json?.program?.summary || "") && refProgView.json?.program?.terms === "Paid monthly to your bank account.",
+    JSON.stringify(refProgView.json).slice(0, 200)
+  );
+  const refBadSite = await call("POST", "/api/referrals/links", { token: cpToken, body: { productId, landing: { type: "website", url: "https://evil.example/pricing" } } });
+  check("Referrals: a link can only open websites on the allowed list (400)", refBadSite.status === 400, `got ${refBadSite.status}`);
+  const refVisit = await call("POST", `/api/public/referral/${refCode}/visit`, { body: { visitorId: `visitor-${stamp}` } });
+  check(
+    "Referrals: a click is recorded and leads to checkout carrying the code",
+    refVisit.status === 200 && (refVisit.json?.target || "").includes(`/buy/${rootId}`) && (refVisit.json?.target || "").includes(`ref=${refCode}`),
+    `got ${refVisit.status}: ${JSON.stringify(refVisit.json).slice(0, 160)}`
+  );
+  await call("POST", `/api/public/referral/${refCode}/visit`, { body: { visitorId: `visitor-${stamp}` } }); // same person again
+  const refUnknown = await call("POST", "/api/public/referral/ZZZZZZZZ/visit", { body: {} });
+  check("Referrals: an unknown code is refused (404)", refUnknown.status === 404, `got ${refUnknown.status}`);
+
+  const refEmail = `referred${stamp}@example.com`;
+  const refOrder = `order_ref_${stamp}`;
+  const refBuy = await call("POST", "/api/lms/purchase-license", {
+    body: { name: "Referred Buyer", email: refEmail, licenseId: rootId, billingCycle: "yearly", orderId: refOrder, amount: 100, currency: "INR", ref: refCode },
+  });
+  check("Referrals: a purchase started with the code (201)", refBuy.status === 201, `got ${refBuy.status}: ${JSON.stringify(refBuy.json).slice(0, 160)}`);
+  const refPay = await webhook("payment.captured", { id: `pay_ref_${stamp}`, order_id: refOrder, status: "captured", amount: 10000 });
+  check("Referrals: the payment issues the license", refPay.status === 200 && !!refPay.json?.licenseId, `got ${refPay.status}: ${JSON.stringify(refPay.json).slice(0, 160)}`);
+  await webhook("payment.captured", { id: `pay_ref_${stamp}`, order_id: refOrder, status: "captured", amount: 10000 }); // Razorpay retries
+
+  const refSum = await call("GET", "/api/referrals/summary", { token: cpToken });
+  check(
+    "Referrals: the partner's numbers (2 clicks from 1 visitor, 1 sign-up, 1 first purchase, revenue counted once)",
+    refSum.status === 200 && refSum.json.clicks === 2 && refSum.json.visitors === 1 && refSum.json.signups === 1 && refSum.json.conversions === 1 && refSum.json.purchases === 1 && refSum.json.revenue === 100 && refSum.json.conversionRate === 100,
+    JSON.stringify(refSum.json).slice(0, 260)
+  );
+  const refClients = await call("GET", `/api/referrals/clients?q=${encodeURIComponent(refEmail)}`, { token: cpToken });
+  const refClient = refClients.json?.clients?.[0];
+  check(
+    "Referrals: the referred client is listed with what they bought",
+    refClients.status === 200 && refClients.json.total === 1 && refClient?.purchases === 1 && refClient?.revenue === 100 && refClient?.status === "active" && refClient?.link?.code === refCode,
+    JSON.stringify(refClients.json).slice(0, 260)
+  );
+  const refTimeline = await call("GET", `/api/referrals/clients/${refClient?.id}`, { token: cpToken });
+  const refTypes = (refTimeline.json?.timeline || []).map((e) => e.type).join(",");
+  check("Referrals: the client's tracking timeline (click, sign-up, purchase)", refTimeline.status === 200 && refTypes === "click,signup,purchase" && (refTimeline.json?.licenses || []).length === 1, refTypes);
+  const refLinks = await call("GET", "/api/referrals/links", { token: cpToken });
+  const refLinkRow = (refLinks.json?.links || []).find((l) => l.code === refCode);
+  check("Referrals: the link's own numbers", refLinkRow?.clicks === 2 && refLinkRow?.signups === 1 && refLinkRow?.conversions === 1 && refLinkRow?.revenue === 100, JSON.stringify(refLinkRow || {}).slice(0, 200));
+  const refCsv = await fetch(`${BASE}/api/referrals/clients/export`, { headers: { Authorization: `Bearer ${cpToken}` } });
+  check("Referrals: clients CSV export", refCsv.status === 200 && (await refCsv.text()).includes(refEmail), `got ${refCsv.status}`);
+
+  const refOrg = await call("GET", `/api/referrals/clients?q=${encodeURIComponent(refEmail)}`, { token: companyToken });
+  check("Referrals: the organization sees every partner's referrals", refOrg.status === 200 && refOrg.json.total === 1 && !!refOrg.json.clients[0]?.partner?.name, JSON.stringify(refOrg.json).slice(0, 160));
+  const refDist = await call("GET", `/api/referrals/clients?q=${encodeURIComponent(refEmail)}`, { token: distToken });
+  // The seeded channel partner isn't under the seeded distributor: that distributor must not see them
+  check("Referrals: another partner can't see this partner's referrals", refDist.status === 200 && refDist.json.total === 0, JSON.stringify(refDist.json).slice(0, 160));
+  const refCust = await call("GET", "/api/referrals/summary", { token: custToken });
+  check("Referrals: customers can't see referrals (403)", refCust.status === 403, `got ${refCust.status}`);
+  const refNetwork = await call("GET", "/api/user/role-users", { token: cpToken });
+  check("Referrals: the referred client is among the partner's customers", (refNetwork.json?.users || []).some((u) => u.email === refEmail), `count=${refNetwork.json?.users?.length}`);
+
+  const refDistEdit = await call("PATCH", `/api/referrals/links/${refLinkRow?.id}`, { token: distToken, body: { active: false } });
+  check("Referrals: another partner can't change this partner's link (404)", refDistEdit.status === 404, `got ${refDistEdit.status}`);
+  const refPause = await call("PATCH", `/api/referrals/links/${refLinkRow?.id}`, { token: cpToken, body: { active: false } });
+  const refPausedVisit = await call("POST", `/api/public/referral/${refCode}/visit`, { body: {} });
+  check("Referrals: a paused link stops working (404)", refPause.status === 200 && refPausedVisit.status === 404, `pause ${refPause.status}, visit ${refPausedVisit.status}`);
+  const refResume = await call("PATCH", `/api/referrals/links/${refLinkRow?.id}`, { token: companyToken, body: { active: true } });
+  check("Referrals: the organization can turn a link back on", refResume.status === 200 && refResume.json?.link?.active === true, `got ${refResume.status}`);
+
+  const refRewards = await call("GET", "/api/referrals/rewards", { token: cpToken });
+  const refReward = refRewards.json?.rewards?.[0];
+  check(
+    "Referral rewards: the paid referral earned 10% of its pre-GST amount, once",
+    refRewards.status === 200 && refRewards.json.total === 1 && refReward?.kind === "purchase" && refReward?.firstPurchase === true && refReward?.amount > 0 &&
+      Math.abs(refReward.amount - Math.round(refReward.baseAmount * 10) / 100) < 0.01 && refReward?.stage === "payable" && refReward?.client?.email === refEmail,
+    JSON.stringify(refRewards.json).slice(0, 260)
+  );
+  const refTotals = await call("GET", "/api/referrals/rewards/totals", { token: cpToken });
+  check("Referral rewards: the partner's balance is ready to pay", refTotals.json?.totals?.payable === refReward?.amount && refTotals.json?.totals?.paid === 0, JSON.stringify(refTotals.json?.totals));
+  const refClientReward = await call("GET", `/api/referrals/clients?q=${encodeURIComponent(refEmail)}`, { token: companyToken });
+  check("Referral rewards: the client row shows what the partner earned on them", refClientReward.json?.clients?.[0]?.reward === refReward?.amount, JSON.stringify(refClientReward.json?.clients?.[0] || {}).slice(0, 200));
+
+  const refPayCp = await call("POST", "/api/referrals/payouts", { token: cpToken, body: { partnerId: cpId, method: "upi", reference: "UTR-SELF" } });
+  check("Referral rewards: partners can't pay themselves (403)", refPayCp.status === 403, `got ${refPayCp.status}`);
+  const refPayNoRef = await call("POST", "/api/referrals/payouts", { token: companyToken, body: { partnerId: cpId, method: "bank_transfer" } });
+  check("Referral rewards: a bank payout needs its reference (400)", refPayNoRef.status === 400, `got ${refPayNoRef.status}`);
+  const refPayout = await call("POST", "/api/referrals/payouts", { token: companyToken, body: { partnerId: cpId, method: "upi", reference: `UTR-REF-${stamp}`, note: "November" } });
+  const tdsWant = Math.round(refReward.amount * 10) / 100;
+  check(
+    "Referral rewards: the organization pays what is ready, minus 10% TDS",
+    refPayout.status === 201 && refPayout.json?.payout?.gross === refReward.amount && Math.abs(refPayout.json?.payout?.tds - tdsWant) < 0.01 && Math.abs(refPayout.json?.payout?.net - (refReward.amount - tdsWant)) < 0.01,
+    `got ${refPayout.status}: ${JSON.stringify(refPayout.json).slice(0, 200)}`
+  );
+  const refPayAgain = await call("POST", "/api/referrals/payouts", { token: companyToken, body: { partnerId: cpId, method: "upi", reference: `UTR-REF2-${stamp}` } });
+  check("Referral rewards: nothing is paid twice (400 when nothing is ready)", refPayAgain.status === 400, `got ${refPayAgain.status}`);
+  const refPayouts = await call("GET", "/api/referrals/payouts", { token: cpToken });
+  check("Referral rewards: the partner sees the payout", (refPayouts.json?.payouts || []).some((x) => x.reference === `UTR-REF-${stamp}` && x.method === "upi"), JSON.stringify(refPayouts.json).slice(0, 160));
+
+  // Half the payment refunded after the reward was paid: half the reward is taken back from the next payout
+  const refRefund = await webhook("refund.processed", { id: `rfnd_ref_${stamp}`, payment_id: `pay_ref_${stamp}`, amount: 5000 });
+  await webhook("refund.processed", { id: `rfnd_ref_${stamp}`, payment_id: `pay_ref_${stamp}`, amount: 5000 }); // retried
+  const refAfter = await call("GET", "/api/referrals/rewards/totals", { token: cpToken });
+  const half = Math.round(refReward.amount * 50) / 100;
+  check(
+    "Referral rewards: a refund takes back its share of a paid reward, once",
+    refRefund.status === 200 && Math.abs(refAfter.json?.totals?.refunds + half) < 0.01 && Math.abs(refAfter.json?.totals?.payable + half) < 0.01 && refAfter.json?.totals?.paid === refReward.amount,
+    `${refRefund.status} ${JSON.stringify(refAfter.json?.totals)}`
+  );
+  const refSumAfter = await call("GET", "/api/referrals/summary", { token: cpToken });
+  check("Referral rewards: referral revenue drops by the refund", refSumAfter.json?.revenue === 50, `revenue=${refSumAfter.json?.revenue}`);
+  const refProgOff = await call("PUT", "/api/referrals/program", { token: companyToken, body: { enabled: false, reward: { type: "percent", value: 10 } } });
+  check("Referral rewards: the program can be turned off again", refProgOff.status === 200 && refProgOff.json?.settings?.enabled === false, `got ${refProgOff.status}`);
+
   // ---------------------------------------------------------------- BULK IMPORT
   const bulk = (type, rows, { run = false, invites = false, token = companyToken } = {}) =>
     call("POST", `/api/bulk/${type}/${run ? "import" : "preview"}`, { token, body: { rows, sendInvites: invites } });
@@ -914,6 +1050,23 @@ const run = async () => {
   check("Bulk: a new email with a name became a customer", newCust?.role === "customer", JSON.stringify(newCust));
   const aQueue = await bulk("allocations", [{ email: bm(1), product: "GeoTrack", plan: "Professional" }], { run: true });
   check("Bulk: the same plan again is queued after the current license", aQueue.json?.results?.[0]?.status === "done" && /queued/.test(aQueue.json?.results?.[0]?.message || ""), JSON.stringify(aQueue.json?.results));
+
+  // The queued renewal is part of that customer's entry, not a second customer
+  const qUser = (await call("GET", "/api/user/role-users", { token: companyToken })).json?.users?.find((u) => u.email === bm(1));
+  const qAlloc = await call("GET", "/api/license/active-customer", { token: companyToken });
+  const qEntries = (qAlloc.json?.allocations || []).filter((a) => String(a.ownerUserId?._id) === String(qUser?._id) && a.productId?.name === "GeoTrack");
+  check(
+    "Licenses: a customer with a queued renewal appears once, the renewal shown on their entry",
+    qAlloc.status === 200 && qEntries.length === 1 && qEntries[0].status === "active" && qEntries[0].queuedLicenses?.length === 1 && !!qEntries[0].queuedLicenses[0].startDate && qAlloc.json?.overview?.queuedAllocations >= 1,
+    `entries=${qEntries.length} ${JSON.stringify(qEntries.map((e) => ({ s: e.status, q: e.queuedLicenses?.length })))}`
+  );
+  const qTree = await call("GET", "/api/license/tabular-hierarchy", { token: companyToken });
+  const qRows = (qTree.json?.tableView || []).filter((r) => r.owner === qUser?.name && r.product === "GeoTrack");
+  check(
+    "Hierarchy: the queued renewal is on the customer's row, not a second row",
+    qTree.status === 200 && qRows.length === 1 && qRows[0].status === "active" && qRows[0].queuedRenewals?.length === 1,
+    `rows=${qRows.length} ${JSON.stringify(qRows.map((r) => ({ s: r.status, q: r.queuedRenewals?.length })))}`
+  );
 
   // Who may import, and file size
   const bulkCust = await bulk("customers", custRows.slice(0, 1), { token: custToken });
@@ -1355,6 +1508,8 @@ const run = async () => {
   check("P2: another organization doesn't see this organization's feedback", fbB.status === 200 && fbB.json?.total === 0, `got ${fbB.status}: total=${fbB.json?.total}`);
   const mailB = await call("POST", "/api/system/email/test", { token: tokenB, body: { to: "someone@example.com" } });
   check("P2: another organization's owner can't use the platform's email test (403)", mailB.status === 403, `got ${mailB.status}`);
+  const refB = await call("GET", `/api/referrals/clients?q=${encodeURIComponent(refEmail)}`, { token: tokenB });
+  check("P2: another organization doesn't see this organization's referrals", refB.status === 200 && refB.json?.total === 0, `got ${refB.status}: total=${refB.json?.total}`);
   const corsB = await call("POST", "/api/cors-config", { token: tokenB, body: { origin: "https://org-b-site.example" } });
   check("P2: another organization's owner can't open the API to a website (403)", corsB.status === 403, `got ${corsB.status}`);
   const productB = await mustCreate("P2: org B creates a product", "POST", "/api/product/create", {
@@ -2763,6 +2918,17 @@ const run = async () => {
     const hdTok = (await call("POST", "/api/user/login", { body: { email: `hdist${stamp}@example.com`, password: hPw } })).json?.token;
     const hcTok = (await call("POST", "/api/user/login", { body: { email: `hcp${stamp}@example.com`, password: hPw } })).json?.token;
     const hCpId = hCp.json?.user?._id;
+    // Referrals down the hierarchy: a distributor sees their own channel partner's links, can't change them
+    const hOpts = (await call("GET", "/api/referrals/options", { token: hcTok })).json?.products || [];
+    const hProd = hOpts.find((p) => p.plans.length);
+    const hLink = await call("POST", "/api/referrals/links", { token: hcTok, body: { productId: hProd?.id, landing: { type: "checkout", licenseId: hProd?.plans[0]?.licenseId } } });
+    const hdLinks = await call("GET", "/api/referrals/links", { token: hdTok });
+    const hdEdit = await call("PATCH", `/api/referrals/links/${hLink.json?.link?.id}`, { token: hdTok, body: { active: false } });
+    check(
+      "Referrals: a distributor sees their channel partner's links but only the partner changes them",
+      hLink.status === 201 && (hdLinks.json?.links || []).some((l) => l.id === hLink.json?.link?.id && l.partner?.name === "Hier Partner") && hdEdit.status === 403,
+      `${hLink.status} ${(hdLinks.json?.links || []).length} ${hdEdit.status}`
+    );
     await call("POST", "/api/wallet/record-payment", { token: orgTok, body: { partnerId: hDist.json?.user?._id, credit: 2000000, reference: `UTR-H-${stamp}` } });
 
     const tooHigh = await call("PUT", `/api/wallet/channel-partners/${hCpId}/terms`, { token: hdTok, body: { discount: 45 } });

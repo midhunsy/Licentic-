@@ -11,7 +11,7 @@
 export const STAFF_MODULES = {
   products: "Products, plans and feature registry",
   licenses: "License pools, allocations, suspensions and requests",
-  partners: "Partner program applications",
+  partners: "Partner program applications and referrals",
   users: "Distributors, channel partners and customers",
   payments: "Transactions, refunds, partner commissions and wallets",
   support: "Support tickets and product feedback",
@@ -39,6 +39,7 @@ const MODULE_ROUTES = [
   ["/api/heartbeat", "licenses"],
   ["/api/external", "licenses"],
   ["/api/partner-program", "partners"],
+  ["/api/referrals", "partners"],
   ["/api/feedback", "support"],
   ["/api/bulk/allocations", "licenses"],
   ["/api/bulk/customers", "users"],

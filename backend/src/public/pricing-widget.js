@@ -7,7 +7,7 @@
  * Options (attributes on the div):
  *   data-buy-url   where a plan's button goes: "licentic" for Licentic's secure checkout page
  *                  (the plan's real price is charged and the license key is emailed), or your own
- *                  URL with {plan} {planId} {licenseId} {cycle} filled in,
+ *                  URL with {plan} {planId} {licenseId} {cycle} {ref} filled in,
  *                  e.g. "https://geotrack.example/signup?plan={planId}&cycle={cycle}"
  *   data-buy-text  button text (default "Get started")
  *   data-cycle     billing cycle shown first: monthly | quarterly | half-yearly | yearly
@@ -16,6 +16,10 @@
  *
  * Prices come from Licentic every time the page loads (and every 5 minutes while it stays
  * open), so a change made in the Licentic dashboard shows on the website by itself.
+ *
+ * Partner referrals: a visitor who arrives with ?ref=<code> (from a partner's referral link) is
+ * remembered on this site for 30 days, and the checkout links carry the code, so the purchase is
+ * credited to that partner.
  *
  * For your own design: LicenticPricing.load("GEOTRACK_X3QS").then((pricing) => ...), or listen
  * for the "licentic:pricing" event on the div (event.detail is the same data).
@@ -89,9 +93,30 @@
     return cache[code];
   }
 
+  // A partner's referral code from this visit (?ref=) or one in the last 30 days
+  var REF_KEY = "licentic_ref";
+  var REF_DAYS = 30;
+  function referralCode() {
+    var fromUrl = null;
+    try { fromUrl = new URLSearchParams(location.search).get("ref"); } catch (e) { fromUrl = null; }
+    if (fromUrl && /^[A-Za-z2-9]{6,12}$/.test(fromUrl)) {
+      try { localStorage.setItem(REF_KEY, JSON.stringify({ code: fromUrl.toUpperCase(), at: Date.now() })); } catch (e) { /* storage off */ }
+      return fromUrl.toUpperCase();
+    }
+    try {
+      var saved = JSON.parse(localStorage.getItem(REF_KEY) || "null");
+      if (saved && saved.code && Date.now() - saved.at < REF_DAYS * 86400000) return saved.code;
+    } catch (e) { /* storage off */ }
+    return "";
+  }
+  var REF = referralCode();
+
   function buyLink(template, plan, cycle) {
-    if (template === "licentic") return plan.checkoutUrl ? plan.checkoutUrl + "?cycle=" + encodeURIComponent(cycle) : "#";
+    if (template === "licentic") {
+      return plan.checkoutUrl ? plan.checkoutUrl + "?cycle=" + encodeURIComponent(cycle) + (REF ? "&ref=" + encodeURIComponent(REF) : "") : "#";
+    }
     return template
+      .replace(/\{ref\}/g, encodeURIComponent(REF))
       .replace(/\{planId\}/g, encodeURIComponent(plan.id))
       .replace(/\{plan\}/g, encodeURIComponent(plan.name))
       .replace(/\{licenseId\}/g, encodeURIComponent(plan.licenseId || ""))

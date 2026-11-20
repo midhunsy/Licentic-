@@ -59,6 +59,8 @@ import { publicCors, getPublicPricing, getPricingWidget, getCheckoutPlan } from 
 import { submitPublicFeedback, getFeedbackWidget } from "./controllers/feedback.controller.js";
 import feedbackRoutes from "./routes/feedback.routes.js";
 import systemRoutes from "./routes/system.routes.js";
+import referralRoutes from "./routes/referral.routes.js";
+import { visitReferral } from "./controllers/referral.controller.js";
 import salesPeopleRoutes from "./routes/salesPeople.routes.js";
 import bulkRoutes from "./routes/bulk.routes.js";
 
@@ -124,6 +126,8 @@ app.get("/api/public/checkout/:licenseId", rateLimiter(600, 5), getCheckoutPlan)
 // Feedback forms on product websites: any site may post (no cookies), 20 per hour per visitor
 app.post("/api/public/feedback/:code", rateLimiter(20, 60), submitPublicFeedback);
 app.get("/api/public/feedback-widget.js", rateLimiter(600, 5), getFeedbackWidget);
+// A click on a partner referral link (/r/<code> in the dashboard): records it, returns where to go
+app.post("/api/public/referral/:code/visit", rateLimiter(120, 1), visitReferral);
 
 app.use(
   cors({
@@ -189,6 +193,7 @@ app.use("/api/stock-requests", stockRequestRoutes); // partners asking their upl
 app.use("/api/wallet", walletRoutes); // partners' prepaid credit
 app.use("/api/feedback", feedbackRoutes); // what customers say about each product
 app.use("/api/system", systemRoutes); // platform settings: email delivery health and test
+app.use("/api/referrals", referralRoutes); // partner referral links, clicks, sign-ups and purchases
 app.use("/api/sales-people", salesPeopleRoutes); // a partner's (or the organization's) own sales team
 app.use("/api/bulk", bulkRoutes); // spreadsheet import (customers, partners, allocations) and customer export
 app.use("/api", organizationRoutes); // /organization/me, /organizations, /api-keys, /audit-logs

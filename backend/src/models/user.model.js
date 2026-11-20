@@ -140,6 +140,14 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
+    // The partner referral link that brought this customer in (first touch; referral.model.js)
+    referredBy: {
+      partnerId: { type: mongoose.Schema.Types.ObjectId, ref: "user", default: undefined, index: true },
+      linkId: { type: mongoose.Schema.Types.ObjectId, ref: "ReferralLink", default: undefined },
+      code: { type: String, default: undefined },
+      at: { type: Date, default: undefined },
+    },
+
     // Set when this was a duplicate customer account folded into another (customerMerge.service.js)
     mergedInto: {
       type: mongoose.Schema.Types.ObjectId,

@@ -377,6 +377,32 @@ from a CSV or Excel (.xlsx) file instead of one by one.
 - **Export**: customers (in the import template's columns, so a file can be exported, edited and
   re-imported), partners and licenses download as CSV from the same page.
 
+### Partner referrals and rewards
+
+Partners (distributors, channel partners) create referral links under **Referrals**: one per product
+(and per campaign if they like). A link is `https://<dashboard>/r/<code>`; it opens either
+Licentic checkout for a plan or a page of the product's website (only sites on the allowed-websites
+list in System Settings, so a link can't send people elsewhere), with `?ref=<code>` added.
+
+- **Credited:** the click, the account the visitor creates, their first purchase and every later
+  payment (renewals, upgrades, extra users) of that customer; refunds are taken off. The first link a
+  customer comes through keeps them (first touch). A referral code is remembered in the visitor's
+  browser for 30 days, on Licentic's checkout and on product sites that use the pricing widget.
+- **Rewards** (Referrals → *Program & rewards*, organization only; off until turned on): a % of the
+  pre-GST amount or a fixed ₹ per payment, with per-product and per-partner rates (partner wins, then
+  product, then the default); paid on the client's first purchase only, or on every payment for N
+  months (0 = always). Each qualifying payment earns one reward line, payable after the **hold
+  period** (the refund window). A refund cancels an unpaid reward in full or takes its share back
+  from the next payout; retried Razorpay webhooks never earn or take back twice. Rewards start from
+  when the program is turned on (earlier payments aren't rewarded retroactively).
+- **Payouts:** *Rewards* tab → *Pay* records a bank / UPI / cheque payment with its reference, or
+  credits the partner's Licentic wallet (if they have one). TDS at the program's rate is deducted;
+  everything ready is paid in one database transaction, so nothing is paid twice.
+- **Who sees what:** a channel partner their own links, clients, rewards and payouts, plus the
+  program's terms; a distributor also their channel partners' (only the partner or the organization
+  pauses a link); the organization, and staff with the Partners section, everyone's. Referred
+  customers count as the partner's customers.
+
 ### Partner wallets (prepaid credit)
 
 Off for every organization until it is turned on under **Partner Wallets → Terms**. Get your CA's

@@ -7,6 +7,7 @@ export const ENTRY_TEXT = {
   seats: "Extra users",
   reversal: "Undone",
   margin: "Commission",
+  referral: "Referral reward",
   adjustment: "Correction",
   refund: "Top-up refunded",
   transfer_out: "Credit to a channel partner",

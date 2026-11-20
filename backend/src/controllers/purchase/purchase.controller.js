@@ -11,6 +11,7 @@ import { buildLicenseFeaturesForUI } from "../../utils/licenseFeatureFormatter.j
 import { provisionGeoTrackAccount } from "../../services/geotrack.service.js";
 import { generateLicenseKey } from "../../utils/generateLicenseKey.js";
 import { CUSTOMER_PROJECT, findCustomerByEmail, normalizeEmail } from "../../utils/projectScope.js";
+import { referralForPurchase } from "../../services/referral.service.js";
 import { priceForCycle, withGst, round2, GST_RATE } from "../../services/pricing.service.js";
 import { recordAudit } from "../../services/audit.service.js";
 import { issueInvite, unusablePassword } from "../../services/invite.service.js";
@@ -184,6 +185,7 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
   const tenantId = parentLicense.tenantId;
 
   let user = await findCustomerByEmail(userModel, { tenantId, email });
+  const isNewUser = !user;
 
   if (user?.isDeleted) {
     throw new ApiError(403, "This account has been deactivated. Please contact support.");
@@ -209,6 +211,16 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
     // Bought without choosing a password: an invitation lets them into the customer portal
     if (!password) await issueInvite(user._id, { reason: "purchase" });
   }
+
+  // A partner's referral link (?ref=<code>, passed on by the checkout page, pricing widget or the
+  // product's backend) credits this customer to that partner
+  const referral = await referralForPurchase({
+    user,
+    isNewUser,
+    code: req.body.ref,
+    tenantId,
+    productId: parentLicense.productId?._id || parentLicense.productId,
+  });
 
   // BLOCK duplicate purchase if active license exists
   const existingActiveLicense = await licenseModel.findOne({
@@ -479,6 +491,7 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
     gstAmount: priced.gstAmount,
     currency: currency || "INR",
     status: "PENDING",
+    ...(referral ? { referral } : {}),
     ...(priced.matches ? {} : { notes: { priceCheck: { expected: priced.quote.total, charged: priced.claimed } } }),
   });
 

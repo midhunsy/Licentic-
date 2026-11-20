@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from "react-router-dom";
-import { FileSpreadsheet, Palette, MessageSquareText,
+import { Share, FileSpreadsheet, Palette, MessageSquareText,
   Home, Key, Plus, Users, Settings, Menu, X, Building2,
   UserCog, User as UserIcon, LogOut, Network, Share2,
   History, Package, FileType, Clock, Headphones,
@@ -59,6 +59,7 @@ const navLinks = [
   { to: "/user-management",     label: "User Management",     icon: UserCog,    roles: ["company"] },
   { to: "/transactions",        label: "Transaction History", icon: History,    roles: ["company","distributor","channel_partner"] },
   { to: "/hierarchy-view",      label: "Hierarchy View",      icon: Network,    roles: ["company","distributor","channel_partner"] },
+  { to: "/referrals",           label: "Referrals",           icon: Share,      roles: ["company","distributor","channel_partner"] },
   { to: "/partner-program",     label: "Partner Program",     icon: Network,    roles: ["company","distributor"],                  badge: "partner" },
   { to: "/customer-support",    label: "Customer Support",    icon: Headphones, roles: ["company"],                                badge: "support" },
   { to: "/feedback",            label: "Feedback",            icon: MessageSquareText, roles: ["company"],                         badge: "feedback" },

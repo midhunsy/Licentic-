@@ -17,6 +17,7 @@ import { issueInvoice, issueCreditNote } from "../../services/gst.service.js";
 import { signaturesMatch, confirmWithRazorpay } from "./shared.js";
 import { emitLicenseEvent, emitPaymentEvent } from "../../services/webhook.service.js";
 import { accrueCommissions, reverseCommissions } from "../../services/commission.service.js";
+import { recordReferralPayment, recordReferralRefund } from "../../services/referral.service.js";
 import { fulfilTopUp, refundTopUp } from "../../services/wallet.service.js";
 
 const USER_SLUGS = ["user-limit", "users", "user"];
@@ -664,6 +665,7 @@ export const razorpayWebhookHandler = async (req, res) => {
           reason: "seat_upgrade",
         });
         await accrueCommissions(transaction._id);
+        await recordReferralPayment(transaction._id);
         await emitPaymentEvent("payment.succeeded", transaction._id);
 
         console.log("\n🎉 ============ USER UPGRADE COMPLETE ============");
@@ -706,6 +708,7 @@ export const razorpayWebhookHandler = async (req, res) => {
           isAutoRenewal: !!transaction.isAutoRenewal,
         });
         await accrueCommissions(transaction._id);
+        await recordReferralPayment(transaction._id);
         await emitPaymentEvent("payment.succeeded", transaction._id);
 
         return res.status(200).json({
@@ -758,6 +761,7 @@ export const razorpayWebhookHandler = async (req, res) => {
         ...(isUpgrade && paidTransaction.upgradeFromLicenseId ? { previousLicenseId: String(paidTransaction.upgradeFromLicenseId) } : {}),
       });
       await accrueCommissions(paidTransaction._id);
+        await recordReferralPayment(paidTransaction._id);
       await emitPaymentEvent("payment.succeeded", paidTransaction._id);
 
       // ==========================================
@@ -852,6 +856,7 @@ export const razorpayWebhookHandler = async (req, res) => {
           { $push: { "notes.partialRefunds": { refundId: refund.id, amount: refund.amount / 100, at: new Date() } } }
         );
         await reverseCommissions(transaction._id, { refundId: refund.id, refundAmount: refund.amount / 100, full: false });
+        await recordReferralRefund(transaction._id, refund.amount / 100, { refundId: refund.id, full: false });
         if (transaction.transactionType === "WALLET_TOPUP") {
           await refundTopUp({ transaction, refundId: refund.id, refundAmount: refund.amount / 100 });
         }
@@ -871,6 +876,7 @@ export const razorpayWebhookHandler = async (req, res) => {
       }
 
       await reverseCommissions(transaction._id, { refundId: refund.id, refundAmount: refund.amount / 100, full: true });
+      await recordReferralRefund(transaction._id, refund.amount / 100, { refundId: refund.id, full: true });
       logger.info("Refund processed", { transactionId: transaction._id, refundId: refund.id });
       await recordAudit({
         action: "payment.refund_processed",

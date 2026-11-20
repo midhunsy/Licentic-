@@ -1,7 +1,8 @@
 /**
  * Which people belong to a partner, so a partner only ever sees and serves their own.
  *
- *   channel partner  customers holding licenses from their pools, and customers they added
+ *   channel partner  customers holding licenses from their pools, customers they added, and
+ *                    customers their referral links brought in
  *   distributor      the same for their own pools, plus their channel partners and everything
  *                    under those channel partners
  *
@@ -43,7 +44,12 @@ export const partnerNetwork = async (partner) => {
   }
 
   for (const id of await holdersBelow(team)) people.add(id);
-  const added = await User.find({ $or: [{ addedBy: { $in: team } }, { "invite.invitedBy": { $in: team } }] }).select("_id").lean();
+  // People they added or invited, and customers who came in through their referral links
+  const added = await User.find({
+    $or: [{ addedBy: { $in: team } }, { "invite.invitedBy": { $in: team } }, { "referredBy.partnerId": { $in: team } }],
+  })
+    .select("_id")
+    .lean();
   for (const u of added) people.add(String(u._id));
 
   people.delete(String(partnerId));
