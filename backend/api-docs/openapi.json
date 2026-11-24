@@ -1967,6 +1967,67 @@
         }
       }
     },
+    "/api/external/register": {
+      "post": {
+        "tags": [
+          "CustomerSync"
+        ],
+        "summary": "Sign-up from inside a product: customer + active free-plan license + password-setup email (no key needed; free plans only; 20/hour per IP)",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "email",
+                  "productId"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 3
+                  },
+                  "mobile": {
+                    "type": "string",
+                    "example": "9876543210"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "productId": {
+                    "type": "string",
+                    "description": "The product's id or its code from the Products page"
+                  },
+                  "plan": {
+                    "type": "string",
+                    "default": "Free",
+                    "description": "Name of a free plan of that product"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Registered: { success, message, emailSent, user, license }"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "Unknown product or plan"
+          },
+          "409": {
+            "description": "User already exists, or the plan has no units left"
+          }
+        }
+      }
+    },
     "/api/feature-registry": {
       "get": {
         "tags": [
@@ -2306,6 +2367,47 @@
           }
         ],
         "description": "Roles: company"
+      }
+    },
+    "/api/feedback/mark-reviewed": {
+      "post": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "POST /api/feedback/mark-reviewed",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Roles: company",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
       }
     },
     "/api/feedback/summary": {
@@ -8295,6 +8397,43 @@
         }
       }
     },
+    "/api/v1/license/extend": {
+      "post": {
+        "tags": [
+          "API v1 (integrations)"
+        ],
+        "summary": "Refer & Earn and similar rewards: add days to a subscription (idempotent per referenceId)",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "apiKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/licenses/{licenseKey}": {
       "get": {
         "tags": [
@@ -8526,6 +8665,43 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "apiKey": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/licenses/extend": {
+      "post": {
+        "tags": [
+          "API v1 (integrations)"
+        ],
+        "summary": "POST /api/v1/licenses/extend",
         "responses": {
           "200": {
             "description": "Success"

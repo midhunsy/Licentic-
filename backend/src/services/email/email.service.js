@@ -954,6 +954,7 @@ const INVITE_INTRO = {
   partner: "Your partner application has been approved and your account is ready",
   purchase: "Thank you for your purchase. Your customer portal account is ready",
   activation: "Your account needs a password before you can sign in",
+  registration: "Thank you for registering. Your free plan is active and your account is ready",
 };
 
 /** Invitation to choose a password. No password is ever emailed. */

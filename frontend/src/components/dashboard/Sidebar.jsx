@@ -164,7 +164,10 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
       try { const r = await API.get("/api/feedback/count"); setFeedbackCount(r.data.count || 0); }
       catch (e) { console.error("Error fetching feedback count:", e); }
     };
-    fn(); const id = setInterval(fn, 60000); return () => clearInterval(id);
+    // The Feedback page announces reads and status changes, so the badge follows at once
+    fn(); const id = setInterval(fn, 60000);
+    window.addEventListener("licentic:feedback-changed", fn);
+    return () => { clearInterval(id); window.removeEventListener("licentic:feedback-changed", fn); };
   }, [user]);
 
   const handleLogout = () => {

@@ -24,11 +24,12 @@ Dashboard → **API keys** → create a key, optionally limited to one product. 
 | POST | `/api/v1/licenses/{licenseKey}/usage` | `{ feature, quantity? }` — atomic, refuses to pass the limit |
 | POST | `/api/v1/licenses/{licenseKey}/heartbeat` | `{ deviceId? }` — periodic check-in |
 | GET | `/api/v1/customers/{email}/licenses` | A customer's licenses (`?productCode=&status=`) |
+| POST | `/api/v1/license/extend` | `{ licenseId, email, days, referenceId }` — adds days to the expiry, once per `referenceId` (section 6) |
 
 `validate` codes: `VALID`, `EXPIRED`, `SUSPENDED`, `REVOKED`, `NOT_ACTIVE`, `DEVICE_NOT_ACTIVATED`,
 `PRODUCT_MISMATCH`, `LICENSE_NOT_FOUND`. `validate` always answers 200 so you can branch on `valid`.
 
-Errors elsewhere: `{ "error": { "code": "...", "message": "..." }, "requestId": "..." }`, e.g.
+Errors elsewhere: `{ "success": false, "message": "...", "error": { "code": "...", "message": "..." }, "requestId": "..." }`, e.g.
 `API_KEY_REQUIRED` / `INVALID_API_KEY` (401), `LICENSE_NOT_FOUND` / `DEVICE_NOT_FOUND` (404),
 `DEVICE_LIMIT_REACHED` / `USAGE_LIMIT_REACHED` (409), `SUSPENDED` / `EXPIRED` (403). Rate limit:
 600 requests per minute per client.
@@ -208,7 +209,57 @@ curl -X POST https://<dashboard>/api/v1/feedback -H "x-api-key: lk_..." -H "Cont
 Without a license key, send `productCode` instead. Feedback whose email matches a customer is
 linked to that customer automatically.
 
-## 6. Go-live checklist
+**Retries:** send your own id for each feedback as `externalId` (e.g. the row id in your database).
+If a call times out, send it again with the same `externalId`: Licentic stores it once and answers
+`200 { "duplicate": true, "id": ... }` for the repeat (`201` the first time). Keep feedback in your
+own database until Licentic has answered 200/201, and retry the rest from a background job with a
+timeout of at least 15 seconds.
+
+## 6. Sign-up inside the app, and reward days (e.g. TallyConnect)
+
+### Register from the app (no API key)
+
+The app's own sign-up form posts the details; Licentic creates the customer, gives them an
+active license of the product's free plan and emails a link to choose a password:
+
+```bash
+curl -X POST https://<dashboard>/api/external/register -H "Content-Type: application/json"   -d '{"name":"Rajesh Kumar","mobile":"9876543210","email":"rajesh@example.com","productId":"<product id or code>","plan":"Free"}'
+```
+
+- `201` → `{ "success": true, "message": "Registration successful! A link has been sent to your email to set your password.", "emailSent": true, "user": {...}, "license": { "id", "licenseKey", "plan", "status": "active", "startDate", "endDate" } }`
+- `409` → `{ "success": false, "code": "USER_EXISTS", "message": "User already exists" }`
+- `400` invalid name/email/mobile, or `PLAN_NOT_FREE`; `404` `PRODUCT_NOT_FOUND` / `PLAN_NOT_FOUND`;
+  `409` `PLAN_UNAVAILABLE` when the free plan's pool has no units left (top it up on Licenses).
+
+The plan is matched by name (any case) and must be priced 0 with a pool that has stock; paid plans
+go through checkout. No key is needed because a desktop app can't keep one secret, so it is limited
+to 20 calls per hour per IP. If you do send `x-api-key`, it must be one of this organization's keys.
+After choosing a password the customer signs in to the app with email and password
+(`POST /api/external/customer-login` with the API key from your backend, or `POST /api/user/login`).
+
+### Add days to a subscription (Refer & Earn)
+
+From **your backend** with the organization API key, when a reward is earned:
+
+```bash
+curl -X POST https://<dashboard>/api/v1/license/extend -H "x-api-key: lk_..." -H "Content-Type: application/json"   -d '{"licenseId":"<license id>","email":"user@example.com","days":7,"referenceId":"TC-REF-1042"}'
+```
+
+→ `200 { "success": true, "message": "Subscription extended successfully", "newEndDate": "2026-12-08T18:30:00.000Z", "previousEndDate": "...", "licenseId": "...", "referenceId": "TC-REF-1042", "days": 7, "alreadyApplied": false }`
+
+- The new expiry is the **current expiry + days**, not counted from today. The customer's queued
+  renewals for the product move back by the same days.
+- `referenceId` is your id for the reward (up to 100 characters). Sending it again adds nothing and
+  answers `200` with the current expiry and `"alreadyApplied": true`, so retries are safe. The same
+  `referenceId` for a different license is `409 REFERENCE_ALREADY_USED`.
+- `email` must be the license owner's (`403 EMAIL_MISMATCH`); `days` is a whole number 1–365.
+- If the license was renewed or upgraded, the days go to the customer's current plan for that
+  product (`licenseId` in the answer). An expired license that the days bring back into date
+  becomes active again. Revoked licenses can't be extended (`409 LICENSE_NOT_EXTENDABLE`).
+- Every extension is in the audit log (`license.extended`). Errors carry `success: false` and
+  `message` next to the usual `error.code`.
+
+## 7. Go-live checklist
 
 The Developers page shows it per product: features → plans → a pool with stock → API key →
 (optional) webhook → first API call. The full API description is at `/api/docs/openapi.json`.

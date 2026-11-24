@@ -8,14 +8,13 @@ import licenseModel from "../../models/license.model.js";
 import catchAsync from "../../utils/catchAsync.js";
 import logger from "../../config/logger.config.js";
 import { buildLicenseFeaturesForUI } from "../../utils/licenseFeatureFormatter.js";
-import { provisionGeoTrackAccount } from "../../services/geotrack.service.js";
-import { generateLicenseKey } from "../../utils/generateLicenseKey.js";
 import { CUSTOMER_PROJECT, findCustomerByEmail, normalizeEmail } from "../../utils/projectScope.js";
 import { referralForPurchase } from "../../services/referral.service.js";
 import { priceForCycle, withGst, round2, GST_RATE } from "../../services/pricing.service.js";
 import { recordAudit } from "../../services/audit.service.js";
 import { issueInvite, unusablePassword } from "../../services/invite.service.js";
 import { signCheckoutPass } from "../../middleware/checkoutAccess.middleware.js";
+import { activateFreePlan } from "../../services/freePlan.service.js";
 
 // PURCHASE_PRICE_CHECK: "warn" (default) records a product site that charges a different price;
 // "enforce" refuses the purchase; "off" skips the check
@@ -242,185 +241,18 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
   // FREE PLAN ACTIVATION
   // ==========================================
   if (isFreePlan) {
-    const existingFreeLicense = await licenseModel.findOne({
-      ownerUserId: user._id,
-      licenseTypeId: parentLicense.licenseTypeId._id,
-    });
-
-    if (existingFreeLicense) {
-      throw new ApiError(
-        400,
-        "Free plan can only be activated once per account."
-      );
-    }
-    
-    const licenseType = parentLicense.licenseTypeId;
-
-    // ✅ Always build maxLimits from licenseType.features (correct slugs)
-    const rawFeatures = licenseType.features instanceof Map
-      ? Object.fromEntries(licenseType.features)
-      : licenseType.features || {};
-
-    const metrics = {};
-    Object.entries(rawFeatures).forEach(([slug, value]) => {
-      if (typeof value === "number") {
-        metrics[slug] = value;
-      }
-    });
-
-    // A free plan never replaces a plan the customer already has for this product
-    const otherActive = await licenseModel.exists({
-      ownerUserId: user._id,
-      productId: parentLicense.productId,
-      status: "active",
-    });
-    if (otherActive) {
-      throw new ApiError(400, "You already have an active plan for this product.");
-    }
-
-    // Reserve one unit from the pool atomically, so free activations can't exceed it
-    const reserved = await licenseModel.findOneAndUpdate(
-      { _id: parentLicense._id, remainingUnits: { $gte: 1 } },
-      { $inc: { allocatedUnits: 1, remainingUnits: -1 } }
-    );
-    if (!reserved) {
-      throw new ApiError(409, "No licenses are currently available for this plan.");
-    }
-
-    // ✅ FIX 2: Use actual billingCycle from request
-    const freeTransaction = await Transaction.create({
-      userId: user._id,
-      licenseId: parentLicense._id,
-      licenseTypeId: licenseType._id,
-      billingCycle: billingCycle, // ✅ USE REQUEST VALUE
-      orderId: `FREE-${Date.now()}`,
-      amount: 0,
-      currency: "INR",
-      status: "SUCCESS",
-    });
-
-    // ✅ FIX 3: Map billing cycle to billing period
-    const billingPeriodMap = {
-      monthly: "monthly",
-      quarterly: "quarterly",
-      yearly: "yearly",
-      "half-yearly": "half-yearly",
-    };
-
-    const billingPeriod = billingPeriodMap[billingCycle] || "monthly";
-    console.log("📅 Free Plan - Billing Period:", billingPeriod);
-
-    // ✅ FIX 4: Get correct validity days
-    let validityDays;
-    try {
-      validityDays = licenseType.getValidityDays(billingPeriod);
-      console.log("✅ Using validityConfig:", validityDays, "days");
-    } catch (err) {
-      console.warn("⚠️ getValidityDays failed, using fallback");
-      const fallbackMap = {
-        monthly: 30,
-        quarterly: 90,
-        "half-yearly": 180,
-        yearly: 365,
-      };
-      validityDays = fallbackMap[billingPeriod] || 30;
-    }
-
-    // ✅ Calculate end date based on validity days
-    const startDate = new Date();
-    const endDate = new Date();
-    endDate.setDate(endDate.getDate() + validityDays);
-
-    console.log("📅 Free Plan License Dates:", {
-      startDate: startDate.toDateString(),
-      endDate: endDate.toDateString(),
-      validityDays,
-      billingCycle
-    });
-
-    // ✅ FIX 5: Create license with correct dates and cycle
-    const activatedLicense = await licenseModel.create({
-      ownerUserId: user._id,
-      productId: parentLicense.productId,
-      licenseTypeId: licenseType._id,
-      parentLicenseId: parentLicense._id,
-      licenseKey: generateLicenseKey(), 
-      totalUnits: 1,
-      remainingUnits: 1,
-      maxLimits: metrics,
-      status: "active",
-      startDate: startDate,
-      endDate: endDate,
-      isDirectPurchase: true,
-      billingPeriod: billingPeriod,
-      validityDays: validityDays,
-      usageCycle: {
-        period: billingCycle,
-        cycleStart: startDate,
-      },
-       usage: (() => {
-        const usageMap = {};
-        
-        // metrics is already a plain object with correct slugs from Fix 1
-        for (const [key] of Object.entries(metrics)) {
-          if (key === 'users' || key === 'user-limit' || key === 'user') {
-            usageMap[key] = 1; // Buyer counts as first user
-          } else {
-            usageMap[key] = 0; // All other features start at 0
-          }
-        }
-        return usageMap;
-      })()
-    });
-
-    // ✅ LINK TRANSACTION TO CREATED LICENSE (FREE PLAN FIX)
-    freeTransaction.createdLicenseId = activatedLicense._id;
-    freeTransaction.licenseActivated = true;
-    await freeTransaction.save();
-
-    // ✅ Update user
-    await userModel.updateOne(
-      { _id: user._id },
-      {
-        $set: { activeLicenseId: [activatedLicense._id] },
-        $addToSet: { ownedLicenseId: activatedLicense._id }
-      }
-    );
-
-    // ✅ ADD GEOTRACK PROVISIONING FOR FREE PLAN
-    setImmediate(async () => {
-      try {
-        await provisionGeoTrackAccount({
-          licenseId: activatedLicense._id.toString(),
-          userId: user._id.toString(),
-          transactionId: freeTransaction._id.toString(),
-          parentLicenseId: parentLicense._id.toString(),
-          isUpgrade: false
-        });
-      } catch (err) {
-        console.error("❌ GeoTrack provisioning failed for free plan:", err.message);
-        // Log but don't block the response
-      }
-    });
-
-    console.log("✅ FREE PLAN ACTIVATED:", {
-      licenseId: activatedLicense._id,
-      billingCycle,
-      validityDays,
-      expiryDate: endDate.toDateString()
-    });
-
-      return res.status(201).json({
+    const { license, transaction, validityDays, endDate } = await activateFreePlan({ user, pool: parentLicense, billingCycle });
+    return res.status(201).json({
       success: true,
       message: "Free plan activated successfully",
       data: {
-        licenseId: activatedLicense._id,
-        transactionId: freeTransaction._id,
+        licenseId: license._id,
+        transactionId: transaction._id,
         userId: user._id,
-        billingCycle: billingCycle,
-        validityDays: validityDays,
-        expiryDate: endDate.toDateString()
-      }
+        billingCycle,
+        validityDays,
+        expiryDate: endDate.toDateString(),
+      },
     });
   }
 

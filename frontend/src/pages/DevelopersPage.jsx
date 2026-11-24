@@ -138,6 +138,8 @@ const V1_ENDPOINTS = [
   ["POST", "/api/v1/licenses/{licenseKey}/usage", "Record usage of a metered feature (atomic)"],
   ["POST", "/api/v1/licenses/{licenseKey}/heartbeat", "Periodic check-in; returns the current state"],
   ["GET", "/api/v1/customers/{email}/licenses", "A customer's licenses (optional productCode, status)"],
+  ["POST", "/api/v1/license/extend", "Add days to the current expiry (Refer & Earn): licenseId, email, days, referenceId; a repeated referenceId adds nothing"],
+  ["POST", "/api/external/register", "Sign-up from inside the app (no key): name, mobile, email, productId, plan; creates the customer with an active free-plan license and emails a password link"],
 ];
 
 function WebhookEndpoint({ endpoint, products, onChanged }) {

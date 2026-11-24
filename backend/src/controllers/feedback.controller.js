@@ -10,6 +10,7 @@
  *   GET   /api/feedback/summary             totals, average rating, by product and category
  *   GET   /api/feedback/export              the filtered list as CSV
  *   PATCH /api/feedback/:id                 { status?, note? }
+ *   POST  /api/feedback/mark-reviewed       { productId? } every "new" one becomes "reviewed"
  *
  * From inside the software: POST /api/v1/feedback (v1.controller.js).
  */
@@ -34,8 +35,8 @@ export const submitPublicFeedback = catchAsync(async (req, res) => {
   if (req.body?.website) return res.status(201).json({ success: true, message: "Thank you for your feedback" });
 
   const fields = cleanFeedback(req.body);
-  await recordFeedback({ product, fields, source: "website", userAgent: req.get("user-agent") });
-  res.status(201).json({ success: true, message: "Thank you for your feedback" });
+  const saved = await recordFeedback({ product, fields, source: "website", userAgent: req.get("user-agent") });
+  res.status(saved.duplicate ? 200 : 201).json({ success: true, message: "Thank you for your feedback", id: saved._id, duplicate: !!saved.duplicate });
 });
 
 const WIDGET = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "feedback-widget.js"), "utf8");
@@ -60,6 +61,7 @@ const present = (f) => ({
   licenseId: f.licenseId,
   source: f.source,
   pageUrl: f.pageUrl,
+  externalId: f.externalId || null,
   status: f.status,
   note: f.note,
   handledBy: f.handledBy ? { id: f.handledBy._id, name: f.handledBy.name } : null,
@@ -151,6 +153,19 @@ export const updateFeedback = catchAsync(async (req, res, next) => {
   const doc = await populated(Feedback.findOneAndUpdate({ _id: req.params.id }, { $set: set }, { new: true }));
   if (!doc) return next(new ApiError(404, "Feedback not found"));
   sendResponse(res, 200, "Feedback updated", { feedback: present(doc) });
+});
+
+export const markAllReviewed = catchAsync(async (req, res, next) => {
+  const filter = { status: "new" };
+  const productId = req.body?.productId;
+  if (productId) {
+    if (!mongoose.isValidObjectId(productId)) return next(new ApiError(400, "Invalid product"));
+    filter.productId = new mongoose.Types.ObjectId(String(productId));
+  }
+  const result = await Feedback.updateMany(filter, {
+    $set: { status: "reviewed", handledBy: req.user.staff?.id || req.user.userid, handledAt: new Date() },
+  });
+  sendResponse(res, 200, "Marked as reviewed", { updated: result.modifiedCount || 0 });
 });
 
 const csvCell = (v) => {

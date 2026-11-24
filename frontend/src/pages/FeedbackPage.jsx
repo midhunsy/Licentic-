@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import {
-  MessageSquareText, Star, Download, RefreshCw, Loader2, Copy, Globe, Smartphone, StickyNote, ExternalLink, Inbox, Search, Code2,
+  MessageSquareText, Star, Download, RefreshCw, Loader2, Copy, Globe, Smartphone, StickyNote, ExternalLink, Inbox, Search, Code2, CheckCheck,
 } from "lucide-react";
 import API from "@/api/axiosInstance";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,9 @@ const TYPE_TONE = {
 };
 const STATUSES = [["new", "New"], ["reviewed", "Reviewed"], ["planned", "Planned"], ["done", "Done"], ["archived", "Archived"]];
 const selectCls = "h-10 rounded-lg border border-gray-200 bg-white px-2 text-sm text-gray-900";
+// Tells the sidebar badge to refresh after feedback is read, re-filed or archived
+const FEEDBACK_CHANGED = "licentic:feedback-changed";
+const announceChange = () => window.dispatchEvent(new Event(FEEDBACK_CHANGED));
 const when = (d) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 // The API's own address: the widget script is served from there
@@ -133,20 +136,30 @@ function FeedbackItem({ f, onChange }) {
 
 function Responses({ products }) {
   const { selectedProduct } = useProductFilter();
-  const [filters, setFilters] = useState({ productId: selectedProduct?._id || "", rating: "", category: "", status: "", q: "" });
+  const [filters, setFiltersRaw] = useState({ productId: selectedProduct?._id || "", rating: "", category: "", status: "", q: "" });
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [list, setList] = useState(null);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [marking, setMarking] = useState(false);
 
-  useEffect(() => setFilters((f) => ({ ...f, productId: selectedProduct?._id || "" })), [selectedProduct?._id]);
+  // A filter change goes back to the first page in the same render, so the list loads once
+  // (an unchanged filter keeps the same object, so nothing reloads)
+  const setFilters = useCallback((update) => {
+    setFiltersRaw((f) => {
+      const next = typeof update === "function" ? update(f) : update;
+      return Object.keys(next).every((k) => next[k] === f[k]) ? f : next;
+    });
+    setPage(1);
+  }, []);
+
+  useEffect(() => setFilters((f) => ({ ...f, productId: selectedProduct?._id || "" })), [selectedProduct?._id, setFilters]);
   // Search after typing stops
   useEffect(() => {
-    const t = setTimeout(() => setFilters((f) => (f.q === query ? f : { ...f, q: query })), 350);
+    const t = setTimeout(() => setFilters((f) => ({ ...f, q: query })), 350);
     return () => clearTimeout(t);
-  }, [query]);
-  useEffect(() => setPage(1), [filters]);
+  }, [query, setFilters]);
 
   const params = useMemo(() => {
     const p = new URLSearchParams();
@@ -154,23 +167,24 @@ function Responses({ products }) {
     return p;
   }, [filters]);
 
+  const loadSummary = useCallback(async () => {
+    const s = await API.get(`/api/feedback/summary${filters.productId ? `?productId=${filters.productId}` : ""}`);
+    setSummary(s.data);
+  }, [filters.productId]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const pageParams = new URLSearchParams(params);
       pageParams.set("page", page);
-      const [l, s] = await Promise.all([
-        API.get(`/api/feedback?${pageParams}`),
-        API.get(`/api/feedback/summary${filters.productId ? `?productId=${filters.productId}` : ""}`),
-      ]);
+      const [l] = await Promise.all([API.get(`/api/feedback?${pageParams}`), loadSummary()]);
       setList(l.data);
-      setSummary(s.data);
     } catch (err) {
       toast.error(err.response?.data?.message || "Could not load feedback");
     } finally {
       setLoading(false);
     }
-  }, [params, page, filters.productId]);
+  }, [params, page, loadSummary]);
   useEffect(() => {
     load();
   }, [load]);
@@ -191,7 +205,33 @@ function Responses({ products }) {
 
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
   const maxRating = Math.max(1, ...(summary?.ratings || []).map((r) => r.count));
-  const replace = (item) => setList((l) => ({ ...l, feedback: l.feedback.map((x) => (x.id === item.id ? item : x)) }));
+  // After a change: the item leaves the list when it no longer matches the status filter, and
+  // the totals and the sidebar badge follow
+  const stillShown = (item) => (filters.status === "all" ? true : filters.status ? item.status === filters.status : item.status !== "archived");
+  const replace = (item) => {
+    const keep = stillShown(item);
+    setList((l) => ({
+      ...l,
+      feedback: keep ? l.feedback.map((x) => (x.id === item.id ? item : x)) : l.feedback.filter((x) => x.id !== item.id),
+      total: keep ? l.total : Math.max(0, l.total - 1),
+    }));
+    loadSummary().catch(() => {});
+    announceChange();
+  };
+
+  const markAllReviewed = async () => {
+    setMarking(true);
+    try {
+      const { data } = await API.post("/api/feedback/mark-reviewed", { productId: filters.productId || undefined });
+      toast.success(data.updated ? `Marked ${data.updated} as reviewed` : "Nothing new to mark");
+      announceChange();
+      await load();
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Could not update");
+    } finally {
+      setMarking(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -289,6 +329,11 @@ function Responses({ products }) {
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <Input className="h-10 pl-9" placeholder="Search messages, names, emails…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search" />
           </div>
+          {summary?.new > 0 && (
+            <Button variant="outline" onClick={markAllReviewed} disabled={marking}>
+              {marking ? <Loader2 className="animate-spin" /> : <CheckCheck />} Mark {summary.new} new as reviewed
+            </Button>
+          )}
           <Button variant="outline" onClick={exportCsv}><Download /> CSV</Button>
         </div>
 
@@ -392,8 +437,8 @@ function Embed({ products }) {
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_minmax(0,420px)]">
-      <div className="space-y-5">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+      <div className="min-w-0 space-y-5">
         <div data-surface className="rounded-xl border border-gray-200 bg-white p-5 shadow-xs space-y-4">
           <div>
             <h2 className="text-base font-semibold text-gray-900">Add the form to a product&apos;s website</h2>
@@ -447,13 +492,13 @@ function Embed({ products }) {
             </div>
           </div>
           <div className="relative">
-            <pre className="overflow-x-auto rounded-lg bg-gray-900 p-4 pr-24 text-xs text-gray-100">{appExample}</pre>
+            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-gray-900 p-4 pr-24 text-xs text-gray-100">{appExample}</pre>
             <Button size="sm" variant="secondary" className="absolute right-2 top-2" onClick={() => copy(appExample)}><Copy /> Copy</Button>
           </div>
         </div>
       </div>
 
-      <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5">
+      <div className="min-w-0 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5">
         <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Preview</div>
         <div ref={previewRef} />
         <p className="mt-3 text-xs text-gray-500">Sending from the preview creates real feedback.</p>

@@ -1830,6 +1830,115 @@ const run = async () => {
   const v1FbItem = v1FbList.json?.feedback?.[0];
   check("P4 v1: in-app feedback is marked as from the app and tied to the license's customer", v1FbItem?.source === "app" && !!v1FbItem?.customer && v1FbItem?.rating === 5, JSON.stringify(v1FbList.json).slice(0, 200));
 
+  // A product retrying after a timeout sends the same externalId: stored once, same id back
+  const fbExt = `TC-FB-${stamp}`;
+  const fbTry1 = await v1call("POST", "/feedback", { licenseKey: p4Key, rating: 4, message: "Retry-safe feedback", externalId: fbExt });
+  const fbTry2 = await v1call("POST", "/feedback", { licenseKey: p4Key, rating: 4, message: "Retry-safe feedback", externalId: fbExt });
+  const fbTwice = await call("GET", `/api/feedback?status=all&q=${encodeURIComponent("Retry-safe feedback")}`, { token: companyToken3 });
+  check(
+    "Feedback: the same externalId twice is stored once (201, then 200 duplicate with the same id)",
+    fbTry1.status === 201 && fbTry2.status === 200 && fbTry2.json?.duplicate === true && fbTry1.json?.id === fbTry2.json?.id && fbTwice.json?.total === 1 && fbTwice.json?.feedback?.[0]?.externalId === fbExt,
+    `${fbTry1.status}/${fbTry2.status} ids ${fbTry1.json?.id} ${fbTry2.json?.id} total=${fbTwice.json?.total}`
+  );
+
+  // Reading feedback: "mark all as reviewed" clears the new count (for one product or all)
+  const fbNewBefore = (await call("GET", "/api/feedback/count", { token: companyToken3 })).json?.count;
+  const fbMarkBad = await call("POST", "/api/feedback/mark-reviewed", { token: companyToken3, body: { productId: "nope" } });
+  const fbMark = await call("POST", "/api/feedback/mark-reviewed", { token: companyToken3, body: {} });
+  const fbNewAfter = (await call("GET", "/api/feedback/count", { token: companyToken3 })).json?.count;
+  const fbMarkCust = await call("POST", "/api/feedback/mark-reviewed", { token: custToken, body: {} });
+  check(
+    "Feedback: mark all as reviewed clears the new count; bad product 400; customers refused",
+    fbNewBefore >= 1 && fbMark.status === 200 && fbMark.json?.updated === fbNewBefore && fbNewAfter === 0 && fbMarkBad.status === 400 && [401, 403].includes(fbMarkCust.status),
+    `${fbNewBefore} -> ${fbNewAfter} (${fbMark.status}, updated ${fbMark.json?.updated}) bad=${fbMarkBad.status} cust=${fbMarkCust.status}`
+  );
+
+  // ---------------------------------------------------------------- APP REGISTRATION (TallyConnect agent)
+  const ltFree = await call("POST", "/api/licenseType/create", {
+    token: companyToken3,
+    body: { name: "Free", productId, price: { amount: 0, currency: "INR", billingPeriod: "monthly" }, features: { "user-limit": 1, "real-time-gps": true }, validityConfig: { monthly: 30, quarterly: 90, "half-yearly": 180, yearly: 365 } },
+  });
+  const freePool = await call("POST", "/api/license/create", { token: companyToken3, body: { licenseTypeId: ltFree.json?.licenseType?._id, totalUnits: 10, billingPeriod: "yearly" } });
+  check("Register: a free plan with a pool is set up", ltFree.status === 201 && !!freePool.json?.license?._id, `${ltFree.status}/${freePool.status} ${JSON.stringify(ltFree.json).slice(0, 160)}`);
+  const regEmail = `tc.agent${stamp}@example.com`;
+  const regBody = { name: "Rajesh Kumar", mobile: "9876543210", email: regEmail.toUpperCase(), productId, plan: "free" };
+  const regRes = await call("POST", "/api/external/register", { body: regBody });
+  check(
+    "Register: creates the customer with an active free-plan license, no API key needed",
+    regRes.status === 201 && regRes.json?.success === true && regRes.json?.message === "Registration successful! A link has been sent to your email to set your password." &&
+      regRes.json?.user?.email === regEmail && regRes.json?.user?.mobile === "9876543210" && regRes.json?.license?.status === "active" && regRes.json?.license?.plan === "Free" &&
+      !!regRes.json?.license?.licenseKey && typeof regRes.json?.emailSent === "boolean",
+    `got ${regRes.status}: ${JSON.stringify(regRes.json).slice(0, 300)}`
+  );
+  const regAgain = await call("POST", "/api/external/register", { body: { ...regBody, email: regEmail } });
+  check("Register: the same email again -> 409 User already exists", regAgain.status === 409 && regAgain.json?.success === false && regAgain.json?.message === "User already exists", `got ${regAgain.status}: ${JSON.stringify(regAgain.json)}`);
+  const regBadEmail = await call("POST", "/api/external/register", { body: { ...regBody, email: "not-an-email" } });
+  const regBadProduct = await call("POST", "/api/external/register", { body: { ...regBody, email: `x${regEmail}`, productId: "000000000000000000000000" } });
+  const regNoPlan = await call("POST", "/api/external/register", { body: { ...regBody, email: `y${regEmail}`, plan: "Gold" } });
+  const regPaid = await call("POST", "/api/external/register", { body: { ...regBody, email: `z${regEmail}`, plan: "Professional" } });
+  check(
+    "Register: bad email 400, unknown product 404, unknown plan 404, paid plan refused 400",
+    regBadEmail.status === 400 && regBadProduct.status === 404 && regNoPlan.status === 404 && regPaid.status === 400 && regPaid.json?.code === "PLAN_NOT_FREE",
+    `${regBadEmail.status}/${regBadProduct.status}/${regNoPlan.status}/${regPaid.status}`
+  );
+  const regWrongKey = await call("POST", "/api/external/register", { body: { ...regBody, email: `w${regEmail}` }, apiKey: "lk_not_a_real_key" });
+  check("Register: a wrong API key is refused, not ignored (403)", regWrongKey.status === 403, `got ${regWrongKey.status}`);
+  const regLogin = await call("POST", "/api/user/login", { body: { email: regEmail, password: "anything-at-all" } });
+  check("Register: no password works until the customer sets one from the email link", regLogin.status >= 400 && !regLogin.json?.token, `got ${regLogin.status}`);
+  const regInvite = (await call("GET", `/api/audit-logs?limit=5&action=user.invite_sent`, { token: companyToken3 })).json?.entries || [];
+  check("Register: a password-setup link was issued to the new customer", regInvite.some((e) => e.entityLabel === regEmail || String(e.entityId) === String(regRes.json?.user?.id)), JSON.stringify(regInvite.map((e) => e.entityLabel)));
+  const regSeen = await call("GET", `/api/external/actve-license/${encodeURIComponent(regEmail)}?productId=${productId}`, { apiKey: API_KEY });
+  check("Register: the product sees the active free license for the email", regSeen.status === 200 && regSeen.json?.activeLicense?.status === "active" && String(regSeen.json?.activeLicense?._id) === String(regRes.json?.license?.id), `got ${regSeen.status}: ${JSON.stringify(regSeen.json).slice(0, 160)}`);
+
+  // ---------------------------------------------------------------- LICENSE EXTENSION (Refer & Earn)
+  const extLicId = regRes.json?.license?.id;
+  const extEnd0 = new Date(regRes.json?.license?.endDate).getTime();
+  const extRef = `TC-REF-${stamp}`;
+  const ext1 = await v1call("POST", "/license/extend", { licenseId: extLicId, email: regEmail, days: 7, referenceId: extRef });
+  check(
+    "Extend: +7 days counted from the current expiry, not from today",
+    ext1.status === 200 && ext1.json?.success === true && ext1.json?.message === "Subscription extended successfully" && new Date(ext1.json?.newEndDate).getTime() === extEnd0 + 7 * DAY_MS && ext1.json?.alreadyApplied === false,
+    `got ${ext1.status}: ${JSON.stringify(ext1.json)}`
+  );
+  const ext1Again = await v1call("POST", "/license/extend", { licenseId: extLicId, email: regEmail, days: 7, referenceId: extRef });
+  check(
+    "Extend: the same referenceId again adds nothing and returns the current expiry",
+    ext1Again.status === 200 && ext1Again.json?.success === true && ext1Again.json?.alreadyApplied === true && new Date(ext1Again.json?.newEndDate).getTime() === extEnd0 + 7 * DAY_MS,
+    JSON.stringify(ext1Again.json)
+  );
+  const ext2 = await v1call("POST", "/licenses/extend", { licenseId: extLicId, email: regEmail, days: 3, referenceId: `${extRef}-2` });
+  check("Extend: a new referenceId adds again (+3 -> +10)", ext2.status === 200 && new Date(ext2.json?.newEndDate).getTime() === extEnd0 + 10 * DAY_MS, JSON.stringify(ext2.json));
+  const extSeen = await v1call("GET", `/licenses/${regRes.json?.license?.licenseKey}`);
+  check("Extend: the license itself carries the new expiry", new Date(extSeen.json?.license?.endDate || extSeen.json?.endDate).getTime() === extEnd0 + 10 * DAY_MS, JSON.stringify(extSeen.json).slice(0, 200));
+  const extWrongEmail = await v1call("POST", "/license/extend", { licenseId: extLicId, email: p4Email, days: 7, referenceId: `${extRef}-x` });
+  const extBadDays = await v1call("POST", "/license/extend", { licenseId: extLicId, email: regEmail, days: 0, referenceId: `${extRef}-y` });
+  const extNoRef = await v1call("POST", "/license/extend", { licenseId: extLicId, email: regEmail, days: 7 });
+  const extReused = await v1call("POST", "/license/extend", { licenseId: p4LicId, email: p4Email, days: 7, referenceId: extRef });
+  const extNoKey = await call("POST", "/api/v1/license/extend", { body: { licenseId: extLicId, email: regEmail, days: 7, referenceId: `${extRef}-z` } });
+  check(
+    "Extend: wrong email 403, bad days 400, no referenceId 400, reference reused on another license 409, no key 401",
+    extWrongEmail.status === 403 && extWrongEmail.json?.error?.code === "EMAIL_MISMATCH" && extWrongEmail.json?.success === false &&
+      extBadDays.status === 400 && extNoRef.status === 400 && extReused.status === 409 && extReused.json?.error?.code === "REFERENCE_ALREADY_USED" && extNoKey.status === 401,
+    `${extWrongEmail.status}/${extBadDays.status}/${extNoRef.status}/${extReused.status}/${extNoKey.status}`
+  );
+  // A customer with a queued renewal: the renewal moves back by the same days
+  const extAlloc = await call("GET", "/api/license/active-customer", { token: companyToken3 });
+  const withQueue = (extAlloc.json?.allocations || []).find((a) => a.status === "active" && a.queuedLicenses?.length && a.ownerUserId?.email);
+  if (withQueue) {
+    const qStart0 = new Date(withQueue.queuedLicenses[0].startDate).getTime();
+    const extQ = await v1call("POST", "/license/extend", { licenseId: withQueue._id, email: withQueue.ownerUserId.email, days: 5, referenceId: `${extRef}-q` });
+    const after = (await call("GET", "/api/license/active-customer", { token: companyToken3 })).json?.allocations?.find((a) => String(a._id) === String(withQueue._id));
+    check(
+      "Extend: the customer's queued renewal still starts when the extended plan ends",
+      extQ.status === 200 && new Date(extQ.json?.newEndDate).getTime() === new Date(withQueue.endDate).getTime() + 5 * DAY_MS && new Date(after?.queuedLicenses?.[0]?.startDate).getTime() === qStart0 + 5 * DAY_MS,
+      `${extQ.status} ${JSON.stringify(extQ.json).slice(0, 160)} q=${after?.queuedLicenses?.[0]?.startDate}`
+    );
+  } else {
+    check("Extend: a customer with a queued renewal exists for the shift test", false, "none found");
+  }
+  const extAudit = (await call("GET", "/api/audit-logs?limit=1&action=license.extended", { token: companyToken3 })).json?.entries || [];
+  check("Extend: recorded in the audit log", extAudit.length === 1, JSON.stringify(extAudit).slice(0, 120));
+
   const v1Valid = await v1call("POST", "/licenses/validate", { licenseKey: p4Key });
   check(
     "P4 v1: validate returns VALID with license details",

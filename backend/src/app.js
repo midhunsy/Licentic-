@@ -61,6 +61,7 @@ import feedbackRoutes from "./routes/feedback.routes.js";
 import systemRoutes from "./routes/system.routes.js";
 import referralRoutes from "./routes/referral.routes.js";
 import { visitReferral } from "./controllers/referral.controller.js";
+import { registerFromApp } from "./controllers/register.controller.js";
 import salesPeopleRoutes from "./routes/salesPeople.routes.js";
 import bulkRoutes from "./routes/bulk.routes.js";
 
@@ -128,6 +129,10 @@ app.post("/api/public/feedback/:code", rateLimiter(20, 60), submitPublicFeedback
 app.get("/api/public/feedback-widget.js", rateLimiter(600, 5), getFeedbackWidget);
 // A click on a partner referral link (/r/<code> in the dashboard): records it, returns where to go
 app.post("/api/public/referral/:code/visit", rateLimiter(120, 1), visitReferral);
+// Sign-up from inside a product (e.g. the TallyConnect agent): customer + free-plan license + password
+// link. No key needed (desktop apps can't keep one secret); free plans only, 20 per hour per IP
+app.options("/api/external/register", publicCors);
+app.post("/api/external/register", publicCors, rateLimiter(20, 60), registerFromApp);
 
 app.use(
   cors({

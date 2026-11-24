@@ -27,7 +27,11 @@ export const cleanFeedback = (body = {}) => {
   const category = FEEDBACK_CATEGORIES.includes(body.category) ? body.category : "other";
   const email = text(body.email, 200);
   if (email && !EMAIL.test(email)) throw new ApiError(400, "That email address doesn't look right");
+  const rawId = body.externalId ?? body.feedbackId ?? body.referenceId;
+  const externalId = typeof rawId === "string" || typeof rawId === "number" ? text(rawId, 101) : null;
+  if (externalId && externalId.length > 100) throw new ApiError(400, "externalId can be up to 100 characters");
   return {
+    externalId,
     rating,
     message,
     category,
@@ -43,22 +47,39 @@ export const cleanFeedback = (body = {}) => {
  */
 export const recordFeedback = async ({ product, fields, source = "website", license = null, userAgent = null }) => {
   const tenantId = product.tenantId;
+  // Already received under this id (a retry after a timeout): the stored one, nothing new
+  const earlier = () =>
+    fields.externalId
+      ? withoutTenantScope(() => Feedback.findOne({ tenantId, productId: product._id, externalId: fields.externalId }).lean())
+      : null;
+  const seen = await earlier();
+  if (seen) return { ...seen, duplicate: true };
+
   let customerId = license?.ownerUserId || null;
   if (!customerId && fields.email) {
     const customer = await withoutTenantScope(() => findCustomerByEmail(User, { email: fields.email, tenantId }).select("_id").lean());
     customerId = customer?._id || null;
   }
-  return withoutTenantScope(() =>
-    Feedback.create({
-      ...fields,
-      tenantId,
-      productId: product._id,
-      customerId,
-      licenseId: license?._id || null,
-      source,
-      userAgent: text(userAgent, 300),
-    })
-  );
+  try {
+    return await withoutTenantScope(() =>
+      Feedback.create({
+        ...fields,
+        tenantId,
+        productId: product._id,
+        customerId,
+        licenseId: license?._id || null,
+        source,
+        userAgent: text(userAgent, 300),
+      })
+    );
+  } catch (err) {
+    // Two copies of the same retry arriving together: the first one is kept
+    if (err?.code === 11000 && fields.externalId) {
+      const first = await earlier();
+      if (first) return { ...first, duplicate: true };
+    }
+    throw err;
+  }
 };
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

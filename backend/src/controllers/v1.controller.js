@@ -13,6 +13,7 @@ import { licensePayload, emitLicenseEvent } from "../services/webhook.service.js
 import { normalizeEmail } from "../utils/projectScope.js";
 import logger from "../config/logger.config.js";
 import { cleanFeedback, recordFeedback } from "../services/feedback.service.js";
+import { extendLicense as extendLicenseService, ExtensionError } from "../services/licenseExtension.service.js";
 
 export class V1Error extends Error {
   constructor(status, code, message) {
@@ -247,14 +248,28 @@ export const submitFeedback = v1(async (req, res) => {
     throw new V1Error(400, "INVALID_FEEDBACK", err.message);
   }
   const saved = await recordFeedback({ product, fields, source: "app", license, userAgent: req.get("user-agent") });
-  res.status(201).json({ id: saved._id, received: true });
+  // A retry of feedback already received (same externalId) answers 200 with the stored id
+  res.status(saved.duplicate ? 200 : 201).json({ success: true, id: saved._id, received: true, duplicate: !!saved.duplicate, externalId: saved.externalId || null });
 });
 
-// Error shape for everything under /api/v1
+// POST /api/v1/license/extend { licenseId, email, days, referenceId, reason? }
+// Adds days to the current expiry (Refer & Earn rewards); the same referenceId never adds twice
+export const extendLicense = v1(async (req, res) => {
+  const { licenseId, email, days, referenceId, reason } = req.body || {};
+  try {
+    const result = await extendLicenseService({ licenseId, email, days, referenceId, reason, integration: req.integration, req });
+    res.status(200).json(result);
+  } catch (err) {
+    if (err instanceof ExtensionError) throw new V1Error(err.status, err.code, err.message);
+    throw err;
+  }
+});
+
+// Error shape for everything under /api/v1 (success/message mirror it for simple clients)
 export const v1ErrorHandler = (err, req, res, next) => {
   if (res.headersSent) return next(err);
-  if (err instanceof V1Error) return res.status(err.status).json({ error: { code: err.code, message: err.message }, requestId: req.id });
-  if (err.type === "entity.parse.failed") return res.status(400).json({ error: { code: "INVALID_JSON", message: "Request body is not valid JSON" }, requestId: req.id });
+  if (err instanceof V1Error) return res.status(err.status).json({ success: false, message: err.message, error: { code: err.code, message: err.message }, requestId: req.id });
+  if (err.type === "entity.parse.failed") return res.status(400).json({ success: false, message: "Request body is not valid JSON", error: { code: "INVALID_JSON", message: "Request body is not valid JSON" }, requestId: req.id });
   logger.error(`API v1 error: ${err.message}`, { requestId: req.id, url: req.originalUrl, stack: err.stack });
-  res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "Something went wrong" }, requestId: req.id });
+  res.status(500).json({ success: false, message: "Something went wrong", error: { code: "INTERNAL_ERROR", message: "Something went wrong" }, requestId: req.id });
 };

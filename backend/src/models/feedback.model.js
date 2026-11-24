@@ -24,6 +24,9 @@ const feedbackSchema = new Schema(
     // Sent from inside the software for this license
     licenseId: { type: Schema.Types.ObjectId, ref: "License", default: null },
     source: { type: String, enum: ["website", "app"], default: "website" },
+    // The sender's own id for this feedback (e.g. the row id in the product's database): sending
+    // the same id again returns the stored feedback instead of a second copy, so retries are safe
+    externalId: { type: String, trim: true, maxlength: 100, default: null },
     pageUrl: { type: String, trim: true, maxlength: 500, default: null },
     userAgent: { type: String, trim: true, maxlength: 300, default: null },
 
@@ -38,5 +41,9 @@ const feedbackSchema = new Schema(
 feedbackSchema.plugin(tenantPlugin);
 feedbackSchema.index({ tenantId: 1, createdAt: -1 });
 feedbackSchema.index({ tenantId: 1, productId: 1, createdAt: -1 });
+feedbackSchema.index(
+  { tenantId: 1, productId: 1, externalId: 1 },
+  { unique: true, partialFilterExpression: { externalId: { $type: "string" } } }
+);
 
 export default mongoose.model("Feedback", feedbackSchema);

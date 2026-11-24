@@ -25,6 +25,10 @@
   if (window.LicenticFeedback && window.LicenticFeedback.version) return;
 
   var script = document.currentScript;
+  if (!script || !script.src || script.src.indexOf("feedback-widget.js") < 0) {
+    var tags = document.querySelectorAll('script[src*="/api/public/feedback-widget.js"]');
+    script = tags.length ? tags[tags.length - 1] : null;
+  }
   var API = (script && script.src ? new URL(script.src).origin : "") || "";
   var TYPES = [["idea", "Idea"], ["problem", "Problem"], ["praise", "Praise"], ["question", "Question"]];
   var uid = 0;

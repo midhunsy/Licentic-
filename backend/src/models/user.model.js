@@ -18,6 +18,14 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
     },
 
+    // Mobile number given at sign-up (e.g. product-app registration), digits with an optional leading +
+    mobile: {
+      type: String,
+      trim: true,
+      maxlength: 20,
+      default: undefined,
+    },
+
     projectKey: {
       type: String,
       trim: true,

@@ -206,6 +206,37 @@ const build = async () => {
       responses: { 200: { description: "Processed or ignored" }, 400: { $ref: "#/components/responses/Error" } },
     },
   };
+  paths["/api/external/register"] = {
+    post: {
+      tags: ["CustomerSync"],
+      summary: "Sign-up from inside a product: customer + active free-plan license + password-setup email (no key needed; free plans only; 20/hour per IP)",
+      security: [],
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              required: ["name", "email", "productId"],
+              properties: {
+                name: { type: "string", minLength: 3 },
+                mobile: { type: "string", example: "9876543210" },
+                email: { type: "string", format: "email" },
+                productId: { type: "string", description: "The product's id or its code from the Products page" },
+                plan: { type: "string", default: "Free", description: "Name of a free plan of that product" },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        201: { description: "Registered: { success, message, emailSent, user, license }" },
+        400: { $ref: "#/components/responses/Error" },
+        404: { description: "Unknown product or plan" },
+        409: { description: "User already exists, or the plan has no units left" },
+      },
+    },
+  };
   paths["/health"] = { get: { tags: ["Health"], summary: "Liveness", security: [], responses: { 200: { description: "Process is up" } } } };
   paths["/health/ready"] = {
     get: {

@@ -17,6 +17,7 @@ import {
   recordUsage,
   heartbeat,
   submitFeedback,
+  extendLicense,
   v1ErrorHandler,
 } from "../controllers/v1.controller.js";
 
@@ -49,6 +50,9 @@ router.post("/licenses/:licenseKey/usage", recordUsage);
 router.post("/licenses/:licenseKey/heartbeat", heartbeat);
 router.get("/customers/:email/licenses", listCustomerLicenses);
 router.post("/feedback", submitFeedback);
+// Refer & Earn and similar rewards: add days to a subscription (idempotent per referenceId)
+router.post("/license/extend", extendLicense);
+router.post("/licenses/extend", extendLicense);
 
 router.use((req, res, next) => next(new V1Error(404, "NOT_FOUND", `No API v1 route ${req.method} ${req.path}`)));
 router.use(v1ErrorHandler);
