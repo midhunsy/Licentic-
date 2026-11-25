@@ -1048,24 +1048,28 @@ const run = async () => {
   check("Bulk: allocation import allocates the good rows, one transaction each", statusesOf(aImp) === "done,done,error,error,error,error,error,error,error", `${statusesOf(aImp)} ${JSON.stringify(aImp.json?.results?.slice(0, 2))}`);
   const newCust = (await call("GET", "/api/user/role-users", { token: companyToken })).json?.users?.find((u) => u.email === bm(6));
   check("Bulk: a new email with a name became a customer", newCust?.role === "customer", JSON.stringify(newCust));
-  const aQueue = await bulk("allocations", [{ email: bm(1), product: "GeoTrack", plan: "Professional" }], { run: true });
-  check("Bulk: the same plan again is queued after the current license", aQueue.json?.results?.[0]?.status === "done" && /queued/.test(aQueue.json?.results?.[0]?.message || ""), JSON.stringify(aQueue.json?.results));
+  // One active license per customer per product: the same plan again is refused, never queued
+  const aDupPrev = await bulk("allocations", [{ email: bm(1), product: "GeoTrack", plan: "Professional" }]);
+  const aDup = await bulk("allocations", [{ email: bm(1), product: "GeoTrack", plan: "Professional" }], { run: true });
+  const ACTIVE_MSG = /^This user already has an active license under the Professional plan\.$/;
+  check(
+    "Bulk: the same plan again is refused in the preview and the import, with the plan named",
+    aDupPrev.json?.results?.[0]?.status === "error" && ACTIVE_MSG.test(aDupPrev.json?.results?.[0]?.message || "") && aDup.json?.results?.[0]?.status === "error" && ACTIVE_MSG.test(aDup.json?.results?.[0]?.message || ""),
+    JSON.stringify([aDupPrev.json?.results, aDup.json?.results])
+  );
+  const aTwice = await bulk("allocations", [{ email: `twice${stamp}@example.com`, name: "Twice Customer", product: "GeoTrack", plan: "Professional" }, { email: `twice${stamp}@example.com`, name: "Twice Customer", product: "GeoTrack", plan: "Professional" }]);
+  check("Bulk: the same customer and product twice in one file: the second row is refused", statusesOf(aTwice) === "ready,error" && /earlier row/.test(aTwice.json?.results?.[1]?.message || ""), `${statusesOf(aTwice)} ${JSON.stringify(aTwice.json?.results)}`);
 
-  // The queued renewal is part of that customer's entry, not a second customer
   const qUser = (await call("GET", "/api/user/role-users", { token: companyToken })).json?.users?.find((u) => u.email === bm(1));
+  const qPool = { _id: rootId }; // the organization's GeoTrack Professional pool
+  const qDirect = await call("POST", "/api/license/allocate", { token: companyToken, body: { licenseId: qPool?._id, newOwnerId: qUser?._id, units: 1, billingPeriod: "yearly" } });
+  check("Allocate: a customer with an active license of the plan is refused (409) with the plan named", qDirect.status === 409 && ACTIVE_MSG.test(qDirect.json?.message || ""), `${qDirect.status} ${JSON.stringify(qDirect.json).slice(0, 160)}`);
   const qAlloc = await call("GET", "/api/license/active-customer", { token: companyToken });
   const qEntries = (qAlloc.json?.allocations || []).filter((a) => String(a.ownerUserId?._id) === String(qUser?._id) && a.productId?.name === "GeoTrack");
   check(
-    "Licenses: a customer with a queued renewal appears once, the renewal shown on their entry",
-    qAlloc.status === 200 && qEntries.length === 1 && qEntries[0].status === "active" && qEntries[0].queuedLicenses?.length === 1 && !!qEntries[0].queuedLicenses[0].startDate && qAlloc.json?.overview?.queuedAllocations >= 1,
+    "Licenses: the refused allocations left the customer with one entry and nothing queued",
+    qAlloc.status === 200 && qEntries.length === 1 && qEntries[0].status === "active" && !(qEntries[0].queuedLicenses?.length),
     `entries=${qEntries.length} ${JSON.stringify(qEntries.map((e) => ({ s: e.status, q: e.queuedLicenses?.length })))}`
-  );
-  const qTree = await call("GET", "/api/license/tabular-hierarchy", { token: companyToken });
-  const qRows = (qTree.json?.tableView || []).filter((r) => r.owner === qUser?.name && r.product === "GeoTrack");
-  check(
-    "Hierarchy: the queued renewal is on the customer's row, not a second row",
-    qTree.status === 200 && qRows.length === 1 && qRows[0].status === "active" && qRows[0].queuedRenewals?.length === 1,
-    `rows=${qRows.length} ${JSON.stringify(qRows.map((r) => ({ s: r.status, q: r.queuedRenewals?.length })))}`
   );
 
   // Who may import, and file size
@@ -1236,6 +1240,14 @@ const run = async () => {
   check("P1: refunded upgrade license revoked", newAfterRefund?.status === "revoked", newAfterRefund?.status);
   check("P1: previous plan restored after refunding the upgrade (B-07)", oldAfterRefund?.status === "active", oldAfterRefund?.status);
   check("P1: refund returned the pool seat", bizRootAfter?.remainingUnits === 10, `remaining=${bizRootAfter?.remainingUnits}`);
+  // Allocating a different (higher) plan to a customer with an active license is refused too
+  const upAlloc = await call("POST", "/api/license/allocate", { token: companyToken, body: { licenseId: bizRootId, newOwnerId: qUser?._id, units: 1, billingPeriod: "yearly" } });
+  const bizRootStill = (await call("GET", `/api/license/${bizRootId}`, { token: companyToken })).json?.license;
+  check(
+    "Allocate: another plan of the same product is refused while one is active (no upgrade, no unit taken)",
+    upAlloc.status === 409 && upAlloc.json?.message === "This user already has an active license under the Professional plan." && bizRootStill?.remainingUnits === 10,
+    `${upAlloc.status} ${upAlloc.json?.message} remaining=${bizRootStill?.remainingUnits}`
+  );
 
   const partial = await webhook("refund.processed", { id: `rfnd_p1a_${stamp}`, payment_id: payA.id, amount: 5000 });
   const afterPartial = (await call("GET", `/api/license/${p1LicId}`, { token: companyToken })).json?.license;
@@ -1921,21 +1933,6 @@ const run = async () => {
       extBadDays.status === 400 && extNoRef.status === 400 && extReused.status === 409 && extReused.json?.error?.code === "REFERENCE_ALREADY_USED" && extNoKey.status === 401,
     `${extWrongEmail.status}/${extBadDays.status}/${extNoRef.status}/${extReused.status}/${extNoKey.status}`
   );
-  // A customer with a queued renewal: the renewal moves back by the same days
-  const extAlloc = await call("GET", "/api/license/active-customer", { token: companyToken3 });
-  const withQueue = (extAlloc.json?.allocations || []).find((a) => a.status === "active" && a.queuedLicenses?.length && a.ownerUserId?.email);
-  if (withQueue) {
-    const qStart0 = new Date(withQueue.queuedLicenses[0].startDate).getTime();
-    const extQ = await v1call("POST", "/license/extend", { licenseId: withQueue._id, email: withQueue.ownerUserId.email, days: 5, referenceId: `${extRef}-q` });
-    const after = (await call("GET", "/api/license/active-customer", { token: companyToken3 })).json?.allocations?.find((a) => String(a._id) === String(withQueue._id));
-    check(
-      "Extend: the customer's queued renewal still starts when the extended plan ends",
-      extQ.status === 200 && new Date(extQ.json?.newEndDate).getTime() === new Date(withQueue.endDate).getTime() + 5 * DAY_MS && new Date(after?.queuedLicenses?.[0]?.startDate).getTime() === qStart0 + 5 * DAY_MS,
-      `${extQ.status} ${JSON.stringify(extQ.json).slice(0, 160)} q=${after?.queuedLicenses?.[0]?.startDate}`
-    );
-  } else {
-    check("Extend: a customer with a queued renewal exists for the shift test", false, "none found");
-  }
   const extAudit = (await call("GET", "/api/audit-logs?limit=1&action=license.extended", { token: companyToken3 })).json?.entries || [];
   check("Extend: recorded in the audit log", extAudit.length === 1, JSON.stringify(extAudit).slice(0, 120));
 
@@ -2827,10 +2824,19 @@ const run = async () => {
     const explore = await call("GET", `/api/reports/licenses/${custLic?._id}`, { token: cpTok });
     check("Wallet: the customer sits under the partner, who sees them in License Explorer", String(pool?.ownerUserId?._id || pool?.ownerUserId) === String(cpId) && explore.status === 200, `${explore.status}`);
 
-    const renew = await call("POST", "/api/wallet/activate", { token: cpTok, body: { customerId: wcId, licenseTypeId: planId, billingCycle: "yearly" } });
+    const walletAgain = await call("POST", "/api/wallet/activate", { token: cpTok, body: { customerId: wcId, licenseTypeId: planId, billingCycle: "yearly" } });
+    const balAgain = (await call("GET", "/api/wallet/me", { token: cpTok })).json?.balance;
+    check(
+      "Wallet: the same plan for a customer who has it active is refused, and nothing is charged",
+      walletAgain.status === 409 && /already has an active license under the .+ plan\./.test(walletAgain.json?.message || "") && balAgain === 2000000 - yearlyCost,
+      `${walletAgain.status} ${walletAgain.json?.message} bal=${balAgain}`
+    );
+    const wc2 = await call("POST", "/api/user/register", { token: cpTok, body: { name: "Wallet Customer Two", email: `wc2${stamp}@example.com`, password: "Wallet@12345", role: "customer" } });
+    const wc2Id = wc2.json?.user?._id || wc2.json?.data?.user?._id || wc2.json?.userId;
+    const renew = await call("POST", "/api/wallet/activate", { token: cpTok, body: { customerId: wc2Id, licenseTypeId: planId, billingCycle: "yearly" } });
     const lines = (await call("GET", "/api/wallet/me/entries", { token: cpTok })).json?.entries || [];
-    const renewLine = lines.find((e) => e.type === "renewal");
-    check("Wallet: the same plan for the same customer is a renewal, queued after the current term", renew.status === 201 && renew.json?.status === "queued" && renewLine?.amount === -yearlyCost, `${renew.status} ${renew.json?.status}`);
+    const renewLine = lines.find((e) => e.type === "activation" && e.customer?.name === "Wallet Customer Two");
+    check("Wallet: a second customer is activated from the wallet", renew.status === 201 && renewLine?.amount === -yearlyCost, `${renew.status} ${JSON.stringify(renew.json).slice(0, 120)}`);
 
     const broke = await call("POST", "/api/user/register", { token: orgTok, body: { name: "Broke Partner", email: `broke${stamp}@example.com`, password: "Broke@12345", role: "channel_partner" } });
     const brokeTok = (await call("POST", "/api/user/login", { body: { email: `broke${stamp}@example.com`, password: "Broke@12345" } })).json?.token;

@@ -512,8 +512,8 @@ export const startTopUp = catchAsync(async (req, res) => {
 
 /**
  * POST /api/wallet/activate — { customerId, licenseTypeId, billingCycle }
- * Runs the normal allocation (a new license, a queued renewal of the same plan, or an upgrade to a
- * higher plan) from the partner's wallet pool, and charges the plan's list price to the wallet in
+ * Runs the normal allocation (a new license; a customer who already has an active license for the
+ * product is refused) from the partner's wallet pool, and charges the plan's list price to the wallet in
  * the same database transaction. Not enough credit rolls the whole thing back.
  */
 export const activateCustomer = withTransaction(async (req, res, next, session) => {

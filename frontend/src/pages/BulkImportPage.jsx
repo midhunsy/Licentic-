@@ -48,7 +48,7 @@ const KINDS = {
   },
   allocations: {
     label: "License allocations",
-    blurb: "Give licenses from your pools. With a name, someone new is added as a customer first. A customer who already has the same plan gets it queued after their current license.",
+    blurb: "Give licenses from your pools. With a name, someone new is added as a customer first. A customer who already has an active license for the product is refused (one active license per customer per product).",
     columns: [
       ["email", true, "asha@example.com", "Customer or partner"],
       ["name", false, "Asha Verma", "Only to add a new customer"],

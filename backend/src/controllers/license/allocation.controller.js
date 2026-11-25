@@ -12,10 +12,9 @@ import { emitLicenseEvent } from "../../services/webhook.service.js";
 import { generateLicenseKey } from "../../utils/generateLicenseKey.js";
 import { provisionGeoTrackAccount } from "../../services/geotrack.service.js";
 import { sendAllocationEmails, sendLicenseActivatedEmail, sendAllocationConfirmedEmail, sendCompanyAllocationNotificationEmail } from "../../services/email/email.service.js";
-import { LICENSE_TYPE_TO_TIER, PRODUCT_TIER_MAP } from "../../config/planHierarchy.js";
-import { getProductTiers } from "../../services/productTierStore.js";
 import { recordAudit } from "../../services/audit.service.js";
 import { oneEntryPerCustomerProduct } from "../../services/licenseGrouping.service.js";
+import { alreadyActiveMessage } from "../../services/allocationGuard.service.js";
 
 // ----------------------------------------------------------------------
 // LiCENSE Allocation
@@ -236,84 +235,10 @@ console.log("BILLING PERIOD:", billingPeriod);
             
             console.log("💰 No credit applied - suspended license had no active value");
           }
-        } else if (isSamePlan) {
-          // ✅ SAME PRODUCT + SAME PLAN → QUEUE (Renewal/Extension)
-          childStatus = "queued";
-          scheduledStartDate = existingLicense.endDate;
-          actualStartDate = existingLicense.endDate;
-          isUpgrade = false;
-          
-          console.log(
-            `📋 Customer ${newOwner.email} already has same plan for this product. New license QUEUED for ${existingLicense.endDate.toDateString()}.`
-          );
         } else {
-          // ✅ SAME PRODUCT + DIFFERENT PLAN → Check tier before allowing
-          const existingPlanName = existingLicense.licenseTypeId?.name?.toLowerCase().trim();
-          const newPlanName = licenseType?.name?.toLowerCase().trim();
-
-          const productIdStr = String(parent.productId?._id || parent.productId);
-          const productTiers =
-            getProductTiers(productIdStr) || PRODUCT_TIER_MAP[productIdStr] || LICENSE_TYPE_TO_TIER;
-
-          const existingTier = productTiers[existingPlanName] ?? LICENSE_TYPE_TO_TIER[existingPlanName] ?? -1;
-          const newTier = productTiers[newPlanName] ?? LICENSE_TYPE_TO_TIER[newPlanName] ?? -1;
-
-          console.log(`📊 Plan tiers — Existing: ${existingPlanName} (${existingTier}) → New: ${newPlanName} (${newTier})`);
-
-          // ❌ Block downgrade or same tier (same tier is handled by isSamePlan above, but safety check)
-          if (newTier <= existingTier) {
-            return next(
-              new ApiError(
-                400,
-                `Downgrade not allowed. Current plan: "${existingLicense.licenseTypeId?.name}", ` +
-                `New plan: "${licenseType?.name}". Please choose a higher tier plan.`
-              )
-            );
-          }
-
-          // ✅ UPGRADE ALLOWED
-          isUpgrade = true;
-          childStatus = "active";
-
-          // ✅ Decrement usage from the OLD parent license before revoking
-          const oldParent = await licenseModel.findById(existingLicense.parentLicenseId).session(session);
-          if (oldParent) {
-            const userLimitKey = "user-limit";
-            if (oldParent.usage instanceof Map) {
-              const current = oldParent.usage.get(userLimitKey) || 0;
-              oldParent.usage.set(userLimitKey, Math.max(0, current - 1));
-            } else if (oldParent.usage && userLimitKey in oldParent.usage) {
-              oldParent.usage[userLimitKey] = Math.max(0, (oldParent.usage[userLimitKey] || 0) - 1);
-              oldParent.markModified("usage");
-            }
-            oldParent.allocatedUnits = Math.max(0, oldParent.allocatedUnits - 1);
-            oldParent.remainingUnits += 1;
-            await oldParent.save({ session });
-          }
-
-          // Revoke the old license
-          await licenseModel.findByIdAndUpdate(
-            existingLicense._id,
-            {
-              status: "upgraded",
-              endDate: new Date(),
-              revokedAt: new Date(),
-            },
-            { session }
-          );
-
-          // Remove from user's active licenses
-          await User.findByIdAndUpdate(
-            newOwnerId,
-            {
-              $pull: { activeLicenseId: existingLicense._id },
-            },
-            { session }
-          );
-
-          console.log(
-            `⬆️ Customer ${newOwner.email} UPGRADED within same product. Old plan revoked, new plan ACTIVATED.`
-          );
+          // An ACTIVE license for this product (any plan): refused. One active license per customer per
+          // product; nothing is created, queued or upgraded. A new one can be given once it has ended.
+          return next(new ApiError(409, alreadyActiveMessage(existingLicense.licenseTypeId?.name)));
         }
       } else if (!existingLicense) {
         // ✅ No license (active or suspended) for THIS product → ACTIVATE immediately

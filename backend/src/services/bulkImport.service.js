@@ -6,6 +6,7 @@
  * A preview (dryRun) checks every row and writes nothing; the import then does each row on its
  * own, so one bad row never stops the others.
  */
+import { alreadyActiveMessage, findActiveLicense } from "./allocationGuard.service.js";
 import mongoose from "mongoose";
 import User from "../models/user.model.js";
 import License from "../models/license.model.js";
@@ -250,6 +251,7 @@ export const importAllocations = async (req, rows, { dryRun, sendInvites }) => {
   const results = [];
   const productCache = new Map();
   const poolLeft = new Map(); // pool id -> units left, as this file uses them up
+  const givenInFile = new Set(); // customer email + product already given a license by an earlier row
 
   const findProduct = async (text) => {
     const key = text.trim().toLowerCase();
@@ -319,6 +321,20 @@ export const importAllocations = async (req, rows, { dryRun, sendInvites }) => {
         results.push(rowResult(n, "error", "a customer gets exactly 1 unit", { email }));
         continue;
       }
+      // One active license per customer per product: refused while one is active (any plan)
+      if (recipientRole === "customer") {
+        const fileKey = `${email}|${product._id}`;
+        if (givenInFile.has(fileKey)) {
+          results.push(rowResult(n, "error", `an earlier row already gives this customer a ${product.name} license`, { email }));
+          continue;
+        }
+        const active = recipient ? await findActiveLicense({ customerId: recipient._id, productId: product._id }).lean() : null;
+        if (active) {
+          results.push(rowResult(n, "error", alreadyActiveMessage(active.licenseTypeId?.name), { email }));
+          continue;
+        }
+        givenInFile.add(fileKey);
+      }
 
       // The caller's own pool for this plan with the most units left (after this file's earlier rows)
       const pools = await License.find({
@@ -353,8 +369,7 @@ export const importAllocations = async (req, rows, { dryRun, sendInvites }) => {
       }
       const { status, payload } = await allocateOne(req, { licenseId: pool.id, newOwnerId: String(recipientId), units, billingPeriod });
       if (status >= 400) throw new ApiError(status, payload?.message || "Allocation failed");
-      const queued = payload?.status === "queued";
-      results.push(rowResult(n, "done", `${createCustomer ? "customer added, " : ""}${what} ${queued ? "queued after their current license" : "allocated"}`, { email }));
+      results.push(rowResult(n, "done", `${createCustomer ? "customer added, " : ""}${what} allocated`, { email }));
     } catch (err) {
       results.push(rowResult(n, "error", err.message, { email }));
     }

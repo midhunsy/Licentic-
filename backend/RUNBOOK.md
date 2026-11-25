@@ -367,8 +367,12 @@ from a CSV or Excel (.xlsx) file instead of one by one.
   downloads just the failing rows with an `error` column to fix and upload again.
 - **Import** then does each row on its own, with the same rules as the dashboard: one customer
   account per email, partner privacy, the caller's own pools (the one with the most units left),
-  customers get exactly 1 unit, the same plan again is queued after the current license. A bad row
+  customers get exactly 1 unit, and a customer with an active license for the product is refused. A bad row
   changes nothing and never stops the others. The import is recorded in the activity log.
+- **One active license per customer per product:** giving a customer a plan they already have
+  active, or any other plan of that product, is refused with "This user already has an active
+  license under the <plan> plan." Nothing is created, queued or upgraded; a new license can be given
+  once the current one has ended. Queued licenses made before this rule still start on time.
 - **Allocations** find the person by email; with a `name` column, someone new is added as a
   customer first. Products by name or code, plans by name.
 - **Invitations**: on by default, everyone new is emailed an invitation to choose their password;
@@ -413,8 +417,7 @@ wallet activations.
 - **Top-ups:** partners pay on the Wallet page (Razorpay); the webhook adds the credit. For a bank
   payment use **Partner Wallets → Partners → Bank payment**: credit and GST invoice follow.
 - **Spending:** Activate a customer takes the plan's list price (before GST) from the balance. The
-  same plan again is a renewal queued after the current term; a higher plan is an upgrade, less
-  the unused part of the old plan. Stock comes from the organization's pool, so a sold-out plan
+  customer who already has an active license for the product is refused (nothing charged). Stock comes from the organization's pool, so a sold-out plan
   can't be activated.
 - **Undo:** a partner can undo an activation or renewal for the days set in Terms; the organization
   at any time. Upgrades are corrected by hand (a wallet correction, plus the license).
