@@ -40,7 +40,17 @@ export const createOrder = async (req, res) => {
     // BACKEND PRICING (shared pricing service)
     // ==========================================
     const planUsers = getPlanUserLimit(parentLicense.licenseTypeId);
-    let subtotal = priceForCycle(parentLicense.licenseTypeId, billingCycle, planUsers).subtotal;
+
+    // The purchase being paid for (created by purchase-license) says how many users were chosen
+    const pendingForQuantity = await Transaction.findOne({
+      userId,
+      licenseId,
+      licenseTypeId: parentLicense.licenseTypeId._id,
+      billingCycle,
+      status: "PENDING",
+    }).sort({ createdAt: -1 });
+    const userCount = Math.max(planUsers, pendingForQuantity?.userCount || planUsers);
+    let subtotal = priceForCycle(parentLicense.licenseTypeId, billingCycle, userCount).subtotal;
 
     // ==========================================
     // CHECK FOR ACTIVE LICENSE (UPGRADE SCENARIO)
@@ -140,7 +150,7 @@ export const createOrder = async (req, res) => {
         // Seats bought beyond the old plan carry over and are priced on the new plan
         // ==========================================
         const previousLimit = getLicenseUserLimit(activeLicense, null);
-        if (previousLimit > planUsers) {
+        if (previousLimit > userCount) {
           subtotal = priceForCycle(parentLicense.licenseTypeId, billingCycle, previousLimit).subtotal;
         }
       }
@@ -209,13 +219,21 @@ export const createOrder = async (req, res) => {
         }
       }
 
-      await Transaction.findByIdAndUpdate(stalePending._id, {
-        status: "CANCELLED",
-        failureReason: "Superseded by new upgrade order",
-        cancelledAt: new Date(),
-      });
-
-      logger.info(`🔁 Stale pending transaction cancelled: ${stalePending._id}`);
+      const sameCheckout =
+        stalePending.billingCycle === billingCycle && String(stalePending.licenseTypeId) === String(parentLicense.licenseTypeId._id);
+      if (sameCheckout) {
+        // The buyer closed the payment window and is paying again (maybe for another quantity):
+        // keep this purchase and give it a fresh order below
+        await Transaction.updateOne({ _id: stalePending._id }, { $unset: { orderId: 1 } });
+        logger.info(`🔁 Pending purchase reused for a new order: ${stalePending._id}`);
+      } else {
+        await Transaction.findByIdAndUpdate(stalePending._id, {
+          status: "CANCELLED",
+          failureReason: "Superseded by new upgrade order",
+          cancelledAt: new Date(),
+        });
+        logger.info(`🔁 Stale pending transaction cancelled: ${stalePending._id}`);
+      }
     }
 
     // Find the fresh transaction created by the initiate-purchase step
@@ -261,6 +279,7 @@ export const createOrder = async (req, res) => {
     // ==========================================
     transaction.orderId = order.id;
     transaction.billingCycle = billingCycle;
+    transaction.userCount = userCount;
     transaction.isUpgrade = isUpgrade;
     transaction.proratedCredit = creditAmount;
     transaction.subtotal = adjustedSubtotal;
@@ -294,6 +313,7 @@ export const createOrder = async (req, res) => {
       isUpgrade,
       creditApplied: creditAmount,
       originalAmount: subtotal,
+      users: userCount,
       existingOrder: false
     });
   } catch (err) {

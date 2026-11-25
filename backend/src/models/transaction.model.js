@@ -68,6 +68,9 @@ const transactionSchema = new mongoose.Schema(
       enum: ["monthly", "half-yearly", "quarterly", "yearly"],
     },
 
+    // Users (seats) a plan purchase is for, chosen at checkout; unset = the plan's own user count
+    userCount: { type: Number, min: 1 },
+
     createdLicenseId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "License",
