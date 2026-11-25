@@ -20,7 +20,7 @@ import License from "../models/license.model.js";
 import Organization from "../models/organization.model.js";
 import ApiError from "../utils/ApiError.js";
 import catchAsync from "../utils/catchAsync.js";
-import { BILLING_CYCLES, GST_RATE, getPlanUserLimit, priceForCycle, withGst, round2 } from "../services/pricing.service.js";
+import { BILLING_CYCLES, GST_RATE, MAX_PURCHASE_USERS, getPlanUserLimit, priceForCycle, withGst, round2 } from "../services/pricing.service.js";
 import { getFeatureRegistryDoc } from "../services/featureRegistryStore.js";
 import { withoutTenantScope } from "../utils/tenantPlugin.js";
 
@@ -90,13 +90,21 @@ const presentPlan = (plan, pool, registry) => {
     };
   }
   const available = !!pool && pool.remainingUnits > 0;
+  const free = (plan.price?.amount ?? 0) === 0;
+  const priceUnit = plan.price?.priceUnit || "per_user_per_month";
+  // How the product names its users (e.g. "WhatsApp numbers"), from its feature registry
+  const userFeature = (registry?.features || []).find((f) => ["user-limit", "users", "user"].includes(f.featureSlug));
   return {
     id: plan._id,
     name: plan.name,
     unitPrice: plan.price?.amount ?? 0,
     priceUnit: plan.price?.priceUnit || "per_user_per_month",
     users,
-    free: (plan.price?.amount ?? 0) === 0,
+    usersLabel: userFeature?.displayName || "Users",
+    usersUnit: userFeature?.unit || "users",
+    // Per-user plans let the buyer choose how many users (at least `users`) at checkout
+    quantity: !free && priceUnit.startsWith("per_user") ? { min: users, max: MAX_PURCHASE_USERS } : null,
+    free,
     cycles,
     features: describeFeatures(plan, registry),
     available,

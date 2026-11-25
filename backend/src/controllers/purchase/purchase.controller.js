@@ -10,7 +10,7 @@ import logger from "../../config/logger.config.js";
 import { buildLicenseFeaturesForUI } from "../../utils/licenseFeatureFormatter.js";
 import { CUSTOMER_PROJECT, findCustomerByEmail, normalizeEmail } from "../../utils/projectScope.js";
 import { referralForPurchase } from "../../services/referral.service.js";
-import { priceForCycle, withGst, round2, GST_RATE } from "../../services/pricing.service.js";
+import { priceForCycle, withGst, round2, GST_RATE, resolvePurchaseUsers } from "../../services/pricing.service.js";
 import { recordAudit } from "../../services/audit.service.js";
 import { issueInvite, unusablePassword } from "../../services/invite.service.js";
 import { signCheckoutPass } from "../../middleware/checkoutAccess.middleware.js";
@@ -26,8 +26,8 @@ const PRICE_TOLERANCE = 1; // rupees, for rounding on the product site
  * it later. With one, the product site made its own Razorpay order: its amount is compared with the
  * plan's real price, and the pre-GST value is always filled in so the GST invoice is right.
  */
-const purchaseAmounts = (licenseType, billingCycle, { amount, orderId }) => {
-  const quote = withGst(priceForCycle(licenseType, billingCycle).subtotal);
+const purchaseAmounts = (licenseType, billingCycle, { amount, orderId }, userCount) => {
+  const quote = withGst(priceForCycle(licenseType, billingCycle, userCount).subtotal);
   const claimed = Number(amount);
   if (!orderId) return { amount: quote.total, subtotal: quote.subtotal, gstAmount: quote.gst, quote, matches: true };
   if (Number.isFinite(claimed) && Math.abs(claimed - quote.total) <= PRICE_TOLERANCE) {
@@ -155,7 +155,7 @@ sendResponse(res, 200, "Customer license fetched", {
 });
 
 export const purchaseLicense = catchAsync(async (req, res, next) => {
-  const { name, email, licenseId, billingCycle, orderId, amount, currency, password } = req.body;
+  const { name, email, licenseId, billingCycle, orderId, amount, currency, password, users } = req.body;
 
   console.log("📋 Purchase Request:", { email, licenseId, billingCycle });
 
@@ -178,6 +178,8 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
   }
 
   const isFreePlan = parentLicense.licenseTypeId.price.amount === 0;
+  // How many users (seats) are bought: the plan's own count unless the buyer chose more
+  const userCount = resolvePurchaseUsers(parentLicense.licenseTypeId, users);
 
   // The buyer's account lives in the organization that sells this plan: one account per email,
   // whichever products they buy
@@ -275,6 +277,15 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
       transactionId: existingPendingTransaction._id,
       billingCycle
     });
+    // The buyer came back with a different quantity: reprice the purchase they are resuming
+    if (existingPendingTransaction.status === "PENDING" && (existingPendingTransaction.userCount || null) !== userCount) {
+      const repriced = purchaseAmounts(parentLicense.licenseTypeId, billingCycle, {}, userCount);
+      existingPendingTransaction.userCount = userCount;
+      existingPendingTransaction.amount = repriced.amount;
+      existingPendingTransaction.subtotal = repriced.subtotal;
+      existingPendingTransaction.gstAmount = repriced.gstAmount;
+      await existingPendingTransaction.save();
+    }
     
     return res.status(200).json({
       success: true,
@@ -292,7 +303,7 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
     });
   }
 
-  const priced = purchaseAmounts(parentLicense.licenseTypeId, billingCycle, { amount, orderId });
+  const priced = purchaseAmounts(parentLicense.licenseTypeId, billingCycle, { amount, orderId }, userCount);
   if (!priced.matches) {
     const expected = `₹${priced.quote.total.toLocaleString("en-IN")} (₹${priced.quote.subtotal.toLocaleString("en-IN")} + 18% GST)`;
     if (priceCheckMode() === "enforce") {
@@ -317,6 +328,7 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
     licenseId: parentLicense._id,
     licenseTypeId: parentLicense.licenseTypeId._id,
     billingCycle,
+    userCount,
     orderId,
     amount: priced.amount,
     subtotal: priced.subtotal,
@@ -344,7 +356,8 @@ export const purchaseLicense = catchAsync(async (req, res, next) => {
       orderId: transaction.orderId,
       // Lets Licentic's checkout page start the payment for this purchase (see checkoutAccess)
       checkoutPass: signCheckoutPass(user._id, parentLicense._id),
-      billingCycle: transaction.billingCycle
+      billingCycle: transaction.billingCycle,
+      users: userCount
     }
   });
 });

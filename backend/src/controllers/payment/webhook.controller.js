@@ -103,14 +103,16 @@ const fulfillPlanPurchase = async ({ transactionId, paymentId, session }) => {
   }
   const baseAtPurchase = { ...maxLimits };
 
+  // Users paid for: the quantity chosen at checkout, at least the plan's own; seats bought beyond an
+  // old plan carry over on upgrade
   const planUsers = getPlanUserLimit(licenseType);
-  let extraSeats = 0;
-  if (isUpgrade) {
-    const previousLimit = getLicenseUserLimit(activeLicense, null);
-    if (previousLimit > planUsers) {
-      extraSeats = previousLimit - planUsers;
-      for (const slug of USER_SLUGS) if (slug in maxLimits) maxLimits[slug] = previousLimit;
-    }
+  let users = Math.max(planUsers, Number(transaction.userCount) || planUsers);
+  if (isUpgrade) users = Math.max(users, getLicenseUserLimit(activeLicense, null));
+  const extraSeats = users - planUsers;
+  if (extraSeats > 0) {
+    let set = false;
+    for (const slug of USER_SLUGS) if (slug in maxLimits) { maxLimits[slug] = users; set = true; }
+    if (!set) maxLimits["user-limit"] = users;
   }
 
   const usage = {};

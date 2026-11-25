@@ -2629,6 +2629,55 @@ const run = async () => {
       hcStart.status === 201 && hcOrder.status === 200 && hcOrder.json?.amountInPaise === Math.round(yearly.total * 100) && !!hcPaid.json?.licenseId && hcLogin.status === 200,
       `${hcStart.status}/${hcOrder.status} paise=${hcOrder.json?.amountInPaise} vs ${Math.round((yearly?.total || 0) * 100)} lic=${!!hcPaid.json?.licenseId} login=${hcLogin.status}`
     );
+    // Quantity: per-user plans let the buyer choose how many users in one checkout
+    {
+      const pagePlan = page.json?.plan || {};
+      const q = pagePlan.quantity;
+      check(
+        "Checkout quantity: a per-user plan offers a quantity from its own user count",
+        !!q && q.min === pagePlan.users && q.max >= 100 && typeof pagePlan.usersLabel === "string" && typeof pagePlan.unitPrice === "number",
+        JSON.stringify({ q, users: pagePlan.users, label: pagePlan.usersLabel })
+      );
+      const quote = (n) => {
+        const base = pagePlan.unitPrice * 12 * n;
+        const subtotal = Math.round(base * (1 - (pagePlan.cycles?.yearly?.discountPct || 0) / 100) * 100) / 100;
+        return Math.round((subtotal + Math.round(subtotal * 0.18 * 100) / 100) * 100);
+      };
+      const qEmail = `qty${stamp}@example.com`;
+      const tooFew = await call("POST", "/api/lms/purchase-license", { body: { name: "Qty Buyer", email: qEmail, licenseId: plan?.licenseId, billingCycle: "yearly", users: Math.max(0, (q?.min || 1) - 1) } });
+      const tooMany = await call("POST", "/api/lms/purchase-license", { body: { name: "Qty Buyer", email: qEmail, licenseId: plan?.licenseId, billingCycle: "yearly", users: 100000 } });
+      check("Checkout quantity: fewer than the plan's users or past the cap is refused (400)", tooFew.status === 400 && tooMany.status === 400, `${tooFew.status}/${tooMany.status}`);
+
+      const n1 = (q?.min || 1) + 2;
+      const start1 = await call("POST", "/api/lms/purchase-license", { body: { name: "Qty Buyer", email: qEmail, licenseId: plan?.licenseId, billingCycle: "yearly", users: n1, password: "Qty@123456" } });
+      const order1 = await call("POST", "/api/payment/create-order", { body: { userId: start1.json?.data?.userId, licenseId: plan?.licenseId, billingCycle: "yearly", checkoutPass: start1.json?.data?.checkoutPass } });
+      check(
+        "Checkout quantity: the order is priced for the chosen number of users",
+        start1.status === 201 && start1.json?.data?.users === n1 && order1.status === 200 && order1.json?.amountInPaise === quote(n1) && order1.json?.users === n1,
+        `${start1.status}/${order1.status} paise=${order1.json?.amountInPaise} vs ${quote(n1)} users=${order1.json?.users}`
+      );
+
+      // The buyer closes the payment window, comes back and picks another quantity: same purchase, new price
+      const qTok = (await call("POST", "/api/user/login", { body: { email: qEmail, password: "Qty@123456" } })).json?.token;
+      const n2 = n1 + 3;
+      const start2 = await call("POST", "/api/lms/purchase-license", { token: qTok, body: { name: "Qty Buyer", email: qEmail, licenseId: plan?.licenseId, billingCycle: "yearly", users: n2 } });
+      const order2 = await call("POST", "/api/payment/create-order", { body: { userId: start2.json?.data?.userId, licenseId: plan?.licenseId, billingCycle: "yearly", checkoutPass: start2.json?.data?.checkoutPass } });
+      check(
+        "Checkout quantity: paying again after closing the window reprices the same purchase",
+        start2.status === 200 && start2.json?.data?.transactionId === start1.json?.data?.transactionId && order2.status === 200 && order2.json?.amountInPaise === quote(n2) && order2.json?.orderId !== order1.json?.orderId,
+        `${start2.status}/${order2.status} same=${start2.json?.data?.transactionId === start1.json?.data?.transactionId} paise=${order2.json?.amountInPaise} vs ${quote(n2)}`
+      );
+      const qPaid = await webhook("payment.captured", { id: `pay_qty_${stamp}`, order_id: order2.json?.orderId, status: "captured", amount: order2.json?.amountInPaise });
+      const qDetail = await call("GET", `/api/reports/licenses/${qPaid.json?.licenseId}`, { token: orgTok });
+      check(
+        "Checkout quantity: the issued license holds the users that were paid for, in one license",
+        qPaid.status === 200 && !!qPaid.json?.licenseId && qDetail.json?.license?.limits?.["user-limit"] === n2,
+        `${qPaid.status} limits=${JSON.stringify(qDetail.json?.license?.limits || {}).slice(0, 80)}`
+      );
+      const stalePaid = await webhook("payment.captured", { id: `pay_qty_old_${stamp}`, order_id: order1.json?.orderId, status: "captured", amount: order1.json?.amountInPaise });
+      check("Checkout quantity: the abandoned first order issues nothing", !stalePaid.json?.licenseId, `${stalePaid.status} ${stalePaid.json?.message || ""}`);
+    }
+
     const sys = await call("GET", "/api/admin/system-status", { token: adminToken });
     check(
       "Security: a payment lower than the order issues no license and is flagged for refund",

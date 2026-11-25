@@ -32,6 +32,24 @@ export const getPlanUserLimit = (licenseType) => {
   return 1;
 };
 
+// Most users one checkout may buy (a sanity cap; larger deals go through a partner or allocation)
+export const MAX_PURCHASE_USERS = 1000;
+
+/**
+ * How many users a purchase is for. Defaults to the plan's own user count; a buyer may choose more
+ * (the price scales per user) but never fewer than the plan includes. Free plans: always the plan's.
+ */
+export const resolvePurchaseUsers = (licenseType, requested) => {
+  const planUsers = getPlanUserLimit(licenseType);
+  if ((Number(licenseType?.price?.amount) || 0) === 0) return planUsers;
+  if (requested === undefined || requested === null || requested === "") return planUsers;
+  const n = Number(requested);
+  if (!Number.isInteger(n)) throw new ApiError(400, "users must be a whole number");
+  if (n < planUsers) throw new ApiError(400, `This plan is for at least ${planUsers} user${planUsers === 1 ? "" : "s"}`);
+  if (n > MAX_PURCHASE_USERS) throw new ApiError(400, `At most ${MAX_PURCHASE_USERS} users per purchase. Contact the seller for more.`);
+  return n;
+};
+
 // Users the license currently pays for (plan base plus purchased extra seats)
 export const getLicenseUserLimit = (license, licenseType = license?.licenseTypeId) => {
   for (const slug of USER_SLUGS) {
