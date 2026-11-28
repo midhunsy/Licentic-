@@ -29,7 +29,9 @@ const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const ChangePassword = lazy(() => import("./pages/ChangePassword"));
 const PendingRequests = lazy(() => import("./components/dashboard/PendingRequests"));
 const UserManagement = lazy(() => import("./components/dashboard/UserManagement"));
-const CustomerSupport = lazy(() => import("./components/dashboard/CustomerSupport"));
+const SupportDeskPage = lazy(() => import("./pages/SupportDeskPage"));
+const MySupportPage = lazy(() => import("./pages/MySupportPage"));
+const PublicTicketPage = lazy(() => import("./pages/PublicTicketPage"));
 const SecurityPage = lazy(() => import("./pages/SecurityPage"));
 const ApiKeysPage = lazy(() => import("./pages/ApiKeysPage"));
 const OrganizationSettings = lazy(() => import("./pages/OrganizationSettings"));
@@ -95,6 +97,7 @@ const App = () => {
             <Route path="/not-authorized" element={<NotAuthorized />} />
             {/* Hosted checkout: product websites link "Buy" here (public, no sign-in needed) */}
             <Route path="/buy/:licenseId" element={<CheckoutPage />} />
+            <Route path="/support/t/:token" element={<PublicTicketPage />} />
             <Route path="/r/:code" element={<ReferralRedirect />} />
             {/* Invitation link: the person chooses their own password */}
             <Route path="/accept-invite/:token" element={<AcceptInvitePage />} />
@@ -124,7 +127,8 @@ const App = () => {
               <Route path="partner-program" element={guarded(["company", "distributor"], <PartnerProgram />, "/partner-program")} />
               <Route path="pending-requests" element={guarded(["company"], <PendingRequests />, "/pending-requests")} />
               <Route path="stock-requests" element={guarded(PARTNERS, <StockRequestsPage />, "/stock-requests")} />
-              <Route path="customer-support" element={guarded(["company"], <CustomerSupport />, "/customer-support")} />
+              <Route path="customer-support" element={guarded(["company"], <SupportDeskPage />, "/customer-support")} />
+              <Route path="support" element={guarded(["customer"], <MySupportPage />, "/support")} />
               <Route path="feedback" element={guarded(["company"], <FeedbackPage />, "/feedback")} />
               <Route path="referrals" element={guarded(["company", "distributor", "channel_partner"], <ReferralsPage />, "/referrals")} />
               <Route path="bulk-import" element={guarded(PARTNERS, <BulkImportPage />, "/bulk-import")} />

@@ -185,3 +185,11 @@ select {
 [data-card-style="flat"] [data-surface] { box-shadow: none; border-color: transparent; }
 [data-card-style="glass"] [data-surface] { background: rgb(255 255 255 / .62); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); border-color: rgb(255 255 255 / .7); box-shadow: 0 8px 30px rgb(15 23 42 / .07); }
 [data-card-style="outlined"] [data-surface] { box-shadow: none; background: rgb(255 255 255 / .9); border: 1.5px solid #cbd5e1; }
+
+/* Hand-built popups (a box centred on a full-screen backdrop) are never taller than the screen:
+   long content scrolls inside the box instead of running off it */
+.fixed.inset-0.items-center.justify-center > * {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

@@ -16,7 +16,11 @@ import ProgramDialog from "@/components/referrals/ProgramDialog";
 import RewardsPanel from "@/components/referrals/RewardsPanel";
 import { PageHeader } from "@/components/dashboard/kit";
 
-const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+// Minus first (−₹477.6), never "₹-477.6"
+const inr = (n) => {
+  const v = Number(n || 0);
+  return `${v < 0 ? "−" : ""}₹${Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+};
 const day = (d) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "–");
 const RANGES = [["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["365", "12 months"]];
 const ROLE = { distributor: "Distributor", channel_partner: "Channel partner" };
@@ -371,7 +375,7 @@ export default function ReferralsPage() {
           <div className="min-w-0 flex-1 text-sm">
             {isOrg ? (
               program.enabled ? (
-                <><b className="text-gray-900">Rewards are on:</b> {program.reward?.type === "fixed" ? `₹${program.reward.value} per payment` : `${program.reward?.value}% of each payment (before GST)`}, {program.appliesTo === "first" ? "on the client's first purchase" : program.recurringMonths > 0 ? `on every payment for ${program.recurringMonths} months` : "on every payment"}, payable after {program.holdDays} days{program.tdsRate ? `, ${program.tdsRate}% TDS` : ""}{(program.partnerRules?.length || program.productRules?.length) ? " (with some partner or product rates)" : ""}.</>
+                <><b className="text-gray-900">Rewards are on:</b> {program.reward?.type === "fixed" ? `₹${program.reward.value} per payment` : `${program.reward?.value}% of each payment (before GST)`}, {program.appliesTo === "first" ? "on the client's first purchase" : program.recurringMonths > 0 ? `on every payment for ${program.recurringMonths} months` : "on every payment"}, {program.holdDays > 0 ? `payable after ${program.holdDays} day${program.holdDays === 1 ? "" : "s"}` : "payable straight away"}{program.tdsRate ? `, ${program.tdsRate}% TDS` : ""}{(program.partnerRules?.length || program.productRules?.length) ? " (with some partner or product rates)" : ""}.</>
               ) : (
                 <><b className="text-gray-900">Rewards are off.</b> Referrals are tracked; turn rewards on to pay partners for the clients they bring.</>
               )

@@ -63,12 +63,19 @@ setRazorpayClient({
 });
 
 // Checkout orders too (the Razorpay window itself can't take a payment in the sandbox)
-const { setRazorpayApi } = await import("../controllers/payment/shared.js");
+const { setRazorpayApi, setRazorpayLookup } = await import("../controllers/payment/shared.js");
 setRazorpayApi({
   orders: {
     create: async ({ amount, currency }) => ({ id: `order_sandbox_co_${Date.now()}`, amount, currency }),
     cancel: async () => ({}),
   },
+});
+// A payment or refund webhook signed with the sandbox secret is taken as genuine (nothing at
+// Razorpay to ask), so paid flows can be tried end to end: sign the body with
+// RAZORPAY_WEBHOOK_SECRET and POST it to /api/payment/webhook
+setRazorpayLookup({
+  payment: async (id, claimed) => ({ ...claimed, status: "captured" }),
+  refund: async (id, claimed) => ({ ...claimed, status: "processed" }),
 });
 
 const { default: User } = await import("../models/user.model.js");

@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
  * instead of flipping to the other side, which made choices jump away from the pointer), and it
  * lives in a portal so a scrolling sidebar or card never clips it.
  *
+ * Inside a dialog the portal is the dialog itself: a modal dialog ignores clicks and keeps focus
+ * away from anything outside it, so a list drawn on the page body couldn't be used there.
+ *
  * options: [{ value, label, description?, badge?, disabled? }]
  */
 export default function SearchSelect({
@@ -29,6 +32,7 @@ export default function SearchSelect({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [pos, setPos] = useState(null);
+  const [host, setHost] = useState(null); // where the list is drawn: the enclosing dialog, or the page
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
   const inputRef = useRef(null);
@@ -41,12 +45,22 @@ export default function SearchSelect({
     return options.filter((o) => `${o.label} ${o.description || ""} ${o.badge || ""}`.toLowerCase().includes(q));
   }, [options, query]);
 
-  // Place the panel under the field, as tall as the room below allows
+  // Place the panel under the field, as tall as the room below allows. Inside a dialog (which is
+  // moved with a CSS transform) "fixed" is measured from the dialog's corner, not the window's.
   const place = () => {
     const r = triggerRef.current?.getBoundingClientRect();
     if (!r) return;
-    const room = window.innerHeight - r.bottom - 12;
-    setPos({ top: r.bottom + 4, left: r.left, width: Math.max(r.width, panelMinWidth), maxHeight: Math.max(160, Math.min(360, room)) });
+    const dialog = triggerRef.current.closest('[role="dialog"], [role="alertdialog"]');
+    const origin = dialog ? dialog.getBoundingClientRect() : { top: 0, left: 0 };
+    const bottom = dialog ? Math.min(window.innerHeight, dialog.getBoundingClientRect().bottom) : window.innerHeight;
+    const room = bottom - r.bottom - 12;
+    const width = Math.min(Math.max(r.width, panelMinWidth), window.innerWidth - 16);
+    const left = Math.min(r.left, window.innerWidth - width - 8);
+    setHost(dialog || document.body);
+    // A scrolling dialog carries the list with its content: count its scroll position in
+    const scrollTop = dialog ? dialog.scrollTop : 0;
+    const scrollLeft = dialog ? dialog.scrollLeft : 0;
+    setPos({ top: r.bottom + 4 - origin.top + scrollTop, left: left - origin.left + scrollLeft, width, maxHeight: Math.max(160, Math.min(360, room)) });
   };
 
   useLayoutEffect(() => {
@@ -157,7 +171,7 @@ export default function SearchSelect({
         )}
       </button>
 
-      {open && pos &&
+      {open && pos && host &&
         createPortal(
           <div
             ref={panelRef}
@@ -214,7 +228,7 @@ export default function SearchSelect({
               )}
             </ul>
           </div>,
-          document.body
+          host
         )}
     </div>
   );

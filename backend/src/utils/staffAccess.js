@@ -53,6 +53,7 @@ const MODULE_ROUTES = [
   ["/api/wallet", "payments"],
   ["/api/sales-people", "payments"],
   ["/api/customer-support", "support"],
+  ["/api/support", "support"],
   ["/api/reports/licenses", "licenses"],
   ["/api/reports/dashboard", "reports"],
   ["/api/reports", "reports"],

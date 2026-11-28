@@ -62,6 +62,8 @@ import systemRoutes from "./routes/system.routes.js";
 import referralRoutes from "./routes/referral.routes.js";
 import { visitReferral } from "./controllers/referral.controller.js";
 import { registerFromApp } from "./controllers/register.controller.js";
+import supportRoutes from "./routes/support.routes.js";
+import { publicTicket, publicReply, publicRate, publicAttachment, publicCreate, supportWidget } from "./controllers/support.controller.js";
 import salesPeopleRoutes from "./routes/salesPeople.routes.js";
 import bulkRoutes from "./routes/bulk.routes.js";
 
@@ -92,9 +94,12 @@ app.post(
 // Bodies are capped at 100 kB, except a user's own background photo (resized in the browser)
 const jsonBody = express.json();
 const largeJsonBody = express.json({ limit: "2mb" });
-// Larger bodies only where they are expected: a background photo, a spreadsheet's rows
+// Support messages may carry up to 5 screenshots of 3 MB (sent as base64)
+const supportJsonBody = express.json({ limit: "22mb" });
+// Larger bodies only where they are expected: a background photo, a spreadsheet's rows, screenshots
 const largeBodyPaths = (path) => path === "/api/user/me/background" || path === "/api/auth/me/background" || path.startsWith("/api/bulk/");
-app.use((req, res, next) => (largeBodyPaths(req.path) ? largeJsonBody : jsonBody)(req, res, next));
+const supportBodyPaths = (path) => path.startsWith("/api/support/") || path.startsWith("/api/public/support/") || path.startsWith("/api/v1/support/");
+app.use((req, res, next) => (supportBodyPaths(req.path) ? supportJsonBody : largeBodyPaths(req.path) ? largeJsonBody : jsonBody)(req, res, next));
 app.use(express.urlencoded({ extended: true }));
 // No database operators ($ne, $gt...) from request bodies reach a query
 app.use(sanitizeBody);
@@ -133,6 +138,14 @@ app.post("/api/public/referral/:code/visit", rateLimiter(120, 1), visitReferral)
 // link. No key needed (desktop apps can't keep one secret); free plans only, 20 per hour per IP
 app.options("/api/external/register", publicCors);
 app.post("/api/external/register", publicCors, rateLimiter(20, 60), registerFromApp);
+// Support: a product website's form or widget raises a ticket (no key; 10 per hour per visitor), and
+// the customer follows it through the private link emailed to them
+app.get("/api/public/support-widget.js", rateLimiter(600, 5), supportWidget);
+app.get("/api/public/support/t/:token", rateLimiter(120, 1), publicTicket);
+app.post("/api/public/support/t/:token/messages", rateLimiter(30, 10), publicReply);
+app.post("/api/public/support/t/:token/feedback", rateLimiter(20, 10), publicRate);
+app.get("/api/public/support/t/:token/attachments/:id", rateLimiter(300, 1), publicAttachment);
+app.post("/api/public/support/:code", rateLimiter(10, 60), publicCreate);
 
 app.use(
   cors({
@@ -184,6 +197,7 @@ app.use("/api/partner-program", partnerProgramRoutes);
 app.use("/api/usage", usageRoutes);
 app.use("/api/renewal", renewalRoutes);
 app.use("/api/customer-support", customerSupportRoutes);
+app.use("/api/support", supportRoutes); // help desk: tickets, conversation, images, stages, ratings
 app.use("/api/smart-reminder", ReminderRoutes);
 app.use("/api/heartbeat", heartbeatRoute);
 app.use("/api/alerts", alertRoutes);

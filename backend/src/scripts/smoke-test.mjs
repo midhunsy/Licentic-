@@ -2056,6 +2056,37 @@ const run = async () => {
   const regSeen = await call("GET", `/api/external/actve-license/${encodeURIComponent(regEmail)}?productId=${productId}`, { apiKey: API_KEY });
   check("Register: the product sees the active free license for the email", regSeen.status === 200 && regSeen.json?.activeLicense?.status === "active" && String(regSeen.json?.activeLicense?._id) === String(regRes.json?.license?.id), `got ${regSeen.status}: ${JSON.stringify(regSeen.json).slice(0, 160)}`);
 
+  // A sign-up from inside the app carrying a partner's referral code is credited to that partner
+  {
+    const cpNow = (await call("POST", "/api/user/login", { body: { email: cpEmail, password: SEED_PW } })).json?.token;
+    const cpOpts = await call("GET", "/api/referrals/options", { token: cpNow });
+    const cpPool = cpOpts.json?.products?.find((p) => String(p.id) === String(productId))?.plans?.[0];
+    const appLink = (await call("POST", "/api/referrals/links", { token: cpNow, body: { productId, landing: { type: "checkout", licenseId: cpPool?.licenseId } } })).json?.link;
+    const refEmailApp = `tc.ref${stamp}@example.com`;
+    const regRef = await call("POST", "/api/external/register", { body: { name: "Referred App User", email: refEmailApp, productId, plan: "Free", ref: appLink?.code } });
+    const seenRef = await call("GET", `/api/referrals/clients?q=${encodeURIComponent(refEmailApp)}`, { token: cpNow });
+    const appLinkRow = (await call("GET", "/api/referrals/links", { token: cpNow })).json?.links?.find((l) => l.code === appLink?.code);
+    check(
+      "Register: a referral code sent by the app credits the sign-up to the partner",
+      regRef.status === 201 && seenRef.json?.total === 1 && seenRef.json?.clients?.[0]?.status === "active" && appLinkRow?.signups === 1,
+      `${regRef.status} total=${seenRef.json?.total} signups=${appLinkRow?.signups}`
+    );
+  }
+
+  // Licentic's own public pages (referral links, checkout) work for someone signed in to the dashboard
+  {
+    const pre = await fetch(`${BASE}/api/public/referral/ABCDEFGH/visit`, {
+      method: "OPTIONS",
+      headers: { Origin: "https://dashboard.example.com", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type" },
+    });
+    const allowed = (pre.headers.get("access-control-allow-headers") || "").toLowerCase();
+    check(
+      "Public pages accept a signed-in browser's request (Authorization allowed, no cookies)",
+      pre.status === 204 && allowed.includes("authorization") && pre.headers.get("access-control-allow-origin") === "*" && !pre.headers.get("access-control-allow-credentials"),
+      `${pre.status} ${allowed}`
+    );
+  }
+
   // ---------------------------------------------------------------- LICENSE EXTENSION (Refer & Earn)
   const extLicId = regRes.json?.license?.id;
   const extEnd0 = new Date(regRes.json?.license?.endDate).getTime();
@@ -2952,6 +2983,93 @@ const run = async () => {
     check("2FA: someone who lost their phone can turn two-factor off with a backup code", off.status === 200 && !!plain.json?.token && !plain.json?.mfaRequired, `${off.status} ${plain.status}`);
     const act = await call("GET", `/api/activity?category=auth.mfa`, { token: plain.json?.token });
     check("2FA: using and renewing backup codes is in the activity log", (act.json?.entries || []).some((e) => e.action === "auth.mfa_backup_used") && (act.json.entries || []).some((e) => e.action === "auth.mfa_backup_regenerate"), (act.json?.entries || []).map((e) => e.action).join(","));
+  }
+
+  // ---------------------------------------------------------------- HELP DESK (support tickets)
+  {
+    const { PNG_BYTES } = await import("./fake-minio.mjs");
+    const png = `data:image/png;base64,${PNG_BYTES.toString("base64")}`;
+    const orgTok = companyToken3;
+    const supKey = (await call("POST", "/api/api-keys", { token: orgTok, body: { name: `Support ${stamp}` } })).json?.key;
+    const supProduct = (await call("GET", "/api/product", { token: orgTok })).json?.products?.find((p) => String(p._id) === String(productId));
+    const sEmail = `support-user-${stamp}@example.com`;
+    const tApi = await call("POST", "/api/v1/support/tickets", {
+      apiKey: supKey,
+      body: { email: sEmail, name: "Support User", subject: "Sync stops at 80%", message: "Since yesterday", category: "BUG_REPORT", priority: "high", productCode: supProduct?.productId, images: [{ name: "error.png", data: png }], externalId: `SUP-${stamp}` },
+    });
+    const num = tApi.json?.ticket?.number;
+    const link = tApi.json?.url || "";
+    check("Support: a product raises a numbered ticket with a screenshot and gets the customer's link", tApi.status === 201 && num >= 1001 && /\/support\/t\//.test(link) && tApi.json?.ticket?.status === "OPEN", `${tApi.status} #${num} ${JSON.stringify(tApi.json?.error || "")}`);
+    const tRetry = await call("POST", "/api/v1/support/tickets", { apiKey: supKey, body: { email: sEmail, name: "Support User", subject: "Sync stops at 80%", message: "retry", productCode: supProduct?.productId, externalId: `SUP-${stamp}` } });
+    const tSvg = await call("POST", "/api/v1/support/tickets", { apiKey: supKey, body: { email: sEmail, name: "Support User", subject: "Bad", message: "x", images: [`data:image/svg+xml;base64,${Buffer.from("<svg/>").toString("base64")}`] } });
+    const tNoKey = await call("POST", "/api/v1/support/tickets", { body: { email: sEmail } });
+    const tLegacyKey = await call("POST", "/api/v1/support/tickets", { apiKey: API_KEY, body: { email: sEmail, name: "Support User", subject: "Legacy", message: "x" } });
+    check(
+      "Support API: retries are safe (same externalId), SVG refused, a key is needed, the old global key can't reach tickets",
+      tRetry.status === 200 && tRetry.json?.duplicate === true && tRetry.json?.ticket?.number === num && tSvg.status === 415 && tNoKey.status === 401 && tLegacyKey.status === 403,
+      `${tRetry.status}/${tSvg.status}/${tNoKey.status}/${tLegacyKey.status}`
+    );
+
+    const desk = await call("GET", `/api/support/tickets?q=${num}`, { token: orgTok });
+    const tid = desk.json?.tickets?.[0]?.id;
+    const agentsRes = await call("GET", "/api/support/agents", { token: orgTok });
+    const assignRes = await call("PATCH", `/api/support/tickets/${tid}`, { token: orgTok, body: { status: "IN_PROGRESS", assignedTo: agentsRes.json?.agents?.[0]?.id } });
+    const noteRes = await call("POST", `/api/support/tickets/${tid}/messages`, { token: orgTok, body: { message: "Internal: check sync logs", internal: true } });
+    const replyRes = await call("POST", `/api/support/tickets/${tid}/messages`, { token: orgTok, body: { message: "Please update to 2.3", images: [png] } });
+    check(
+      "Support desk: find by number, assign, internal note keeps the stage, a reply waits for the customer",
+      desk.json?.tickets?.[0]?.priority === "high" && assignRes.json?.ticket?.assignedTo && noteRes.json?.ticket?.status === "IN_PROGRESS" && replyRes.json?.ticket?.status === "WAITING_ON_CUSTOMER",
+      `${desk.status}/${assignRes.status}/${noteRes.status}/${replyRes.status} ${replyRes.json?.ticket?.status}`
+    );
+    const attId = replyRes.json?.messages?.at(-1)?.attachments?.[0]?.id;
+    const deskImg = await fetch(`${BASE}/api/support/attachments/${attId}`, { headers: { Authorization: `Bearer ${orgTok}` } });
+    check("Support desk: attached images open as images", deskImg.status === 200 && deskImg.headers.get("content-type") === "image/png" && Buffer.from(await deskImg.arrayBuffer()).slice(1, 4).toString() === "PNG", `${deskImg.status} ${deskImg.headers.get("content-type")}`);
+
+    const token = link.split("/support/t/")[1];
+    const view = await call("GET", `/api/public/support/t/${token}`);
+    const bodies = (view.json?.messages || []).map((m) => m.body);
+    const custImg = await fetch(`${BASE}/api/public/support/t/${token}/attachments/${attId}`);
+    check("Support link: the customer sees the replies and images, never internal notes", view.status === 200 && bodies.length === 2 && !bodies.some((b) => /Internal/.test(b)) && custImg.status === 200, `${view.status} ${bodies.length} img=${custImg.status}`);
+    const custReply = await call("POST", `/api/public/support/t/${token}/messages`, { body: { message: "Still failing", images: [png] } });
+    const earlyRate = await call("POST", `/api/public/support/t/${token}/feedback`, { body: { rating: 5 } });
+    await call("PATCH", `/api/support/tickets/${tid}`, { token: orgTok, body: { status: "RESOLVED" } });
+    const rated = await call("POST", `/api/public/support/t/${token}/feedback`, { body: { rating: 4, comment: "Clear and quick" } });
+    await call("PATCH", `/api/support/tickets/${tid}`, { token: orgTok, body: { status: "CLOSED" } });
+    const closedReply = await call("POST", `/api/public/support/t/${token}/messages`, { body: { message: "one more" } });
+    const viaApi = await call("GET", `/api/v1/support/tickets/${num}`, { apiKey: supKey });
+    check(
+      "Support stages: a customer reply reopens; rating only once resolved; a closed request takes no replies; the product sees it all",
+      custReply.json?.ticket?.status === "OPEN" && earlyRate.status === 409 && rated.json?.ticket?.rating?.score === 4 && closedReply.status === 409 && viaApi.json?.ticket?.status === "CLOSED" && viaApi.json?.messages?.length === 3,
+      `${custReply.json?.ticket?.status}/${earlyRate.status}/${rated.status}/${closedReply.status}/${viaApi.json?.messages?.length}`
+    );
+    const sum = await call("GET", "/api/support/summary", { token: orgTok });
+    check("Support desk: stage counts and the average rating", sum.status === 200 && sum.json?.counts?.CLOSED >= 1 && sum.json?.rating?.average === 4, JSON.stringify(sum.json?.rating));
+
+    const web = await call("POST", `/api/public/support/${supProduct?.productId}`, { body: { name: "Web Visitor", email: `web-${stamp}@example.com`, subject: "Can't log in", message: "Reset email never arrives", images: [png], channel: "widget" } });
+    const bot = await call("POST", `/api/public/support/${supProduct?.productId}`, { body: { name: "Bot", email: `bot-${stamp}@example.com`, subject: "spam", message: "spam", website: "x" } });
+    const botSeen = await call("GET", `/api/support/tickets?q=bot-${stamp}`, { token: orgTok });
+    const widget = await fetch(`${BASE}/api/public/support-widget.js`);
+    const legacy = await call("POST", "/api/customer-support", { body: { fullName: "Old Form", email: `old-${stamp}@example.com`, inquiryType: "SALES_INQUIRY", subject: "Pricing", message: "Call me", source: "LICENTIC" } });
+    check(
+      "Support website: the form/widget raises a ticket with a link, bots are dropped, the widget is served, the older contact form still works",
+      web.status === 201 && /\/support\/t\//.test(web.json?.url || "") && bot.status === 201 && botSeen.json?.total === 0 && widget.status === 200 && legacy.status === 201 && /^#\d+$/.test(legacy.json?.data?.reference || ""),
+      `${web.status}/${bot.status}/${botSeen.json?.total}/${widget.status}/${legacy.status}`
+    );
+
+    const supCustEmail = `support-cust-${stamp}@example.com`;
+    await call("POST", "/api/user/register", { token: orgTok, body: { name: "Support Customer", email: supCustEmail, password: "Support@12345", role: "customer" } });
+    const cTok = (await call("POST", "/api/user/login", { body: { email: supCustEmail, password: "Support@12345" } })).json?.token;
+    const mine = await call("POST", "/api/support/tickets", { token: cTok, body: { subject: "Invoice copy", message: "For March", category: "BILLING_QUESTION" } });
+    const myList = await call("GET", "/api/support/tickets", { token: cTok });
+    const notMine = await call("GET", `/api/support/tickets/${tid}`, { token: cTok });
+    const myPatch = await call("PATCH", `/api/support/tickets/${mine.json?.ticket?.id}`, { token: cTok, body: { status: "CLOSED" } });
+    const cpTokS = (await call("POST", "/api/user/login", { body: { email: cpEmail, password: SEED_PW } })).json?.token;
+    const cpDesk = await call("GET", "/api/support/tickets", { token: cpTokS });
+    check(
+      "Support portal: a customer raises and sees only their own requests, can't change the stage; partners have no access",
+      mine.status === 201 && myList.json?.tickets?.length >= 1 && myList.json.tickets.every((t) => t.customer?.email === supCustEmail) && notMine.status === 404 && myPatch.status === 403 && cpDesk.status === 403,
+      `${mine.status} ${myList.json?.total} ${notMine.status} ${myPatch.status} ${cpDesk.status}`
+    );
   }
 
   // ---------------------------------------------------------------- SEVERAL AUTHENTICATORS

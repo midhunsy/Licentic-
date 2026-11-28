@@ -14,11 +14,18 @@ export default function ReferralRedirect() {
 
   useEffect(() => {
     let cancelled = false;
-    API.post(
-      `/api/public/referral/${encodeURIComponent(code)}/visit`,
-      { visitorId: visitorId(), referrer: document.referrer || null },
-      { withCredentials: false }
-    )
+    // A plain request: opening a link is anonymous, whoever is signed in to Licentic in this browser
+    fetch(`${API.defaults.baseURL}/api/public/referral/${encodeURIComponent(code)}/visit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "omit",
+      body: JSON.stringify({ visitorId: visitorId(), referrer: document.referrer || null }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.target) throw new Error(data.message || "inactive");
+        return { data };
+      })
       .then(({ data }) => {
         if (cancelled) return;
         saveReferral(code);

@@ -376,6 +376,13 @@ from a CSV or Excel (.xlsx) file instead of one by one.
   days** or **Until a date** for any plan (API: `durationDays` or `endDate` on
   `POST /api/license/allocate`; bulk import: `days` or `end_date` columns). Partners give the
   plan's periods. A pool's own end date does not shorten the licenses it gives out.
+- **Support (help desk):** Support in the sidebar. Tickets come from product websites (widget or
+  form, `support-widget.js`), from products' backends (`/api/v1/support/tickets`, organization API
+  key), from customers in their portal, from the organization (New ticket) and from licentic.org's
+  contact form. Stages Open → In progress → Waiting on customer → Resolved → Closed; replies email
+  the customer a private link (`/support/t/<token>`) where they answer, add screenshots and rate the
+  help. Internal notes stay inside the organization. Staff need the Support module. Images are
+  kept in the database (3 MB each, 5 per message). Emails need working email delivery.
 - **Feedback images (MinIO/S3):** products send the object keys of screenshots with
   `POST /api/v1/feedback` (`images`, up to 5). Each organization enters its storage on
   **Feedback → Image storage** (endpoint, bucket, access key, secret key; Test checks it). For the

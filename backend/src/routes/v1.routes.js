@@ -18,6 +18,11 @@ import {
   heartbeat,
   submitFeedback,
   extendLicense,
+  createSupportTicket,
+  listSupportTickets,
+  getSupportTicket,
+  replySupportTicket,
+  rateSupportTicket,
   v1ErrorHandler,
 } from "../controllers/v1.controller.js";
 
@@ -53,6 +58,12 @@ router.post("/feedback", submitFeedback);
 // Refer & Earn and similar rewards: add days to a subscription (idempotent per referenceId)
 router.post("/license/extend", extendLicense);
 router.post("/licenses/extend", extendLicense);
+// Support tickets raised from inside a product, for its customers
+router.post("/support/tickets", createSupportTicket);
+router.get("/support/tickets", listSupportTickets);
+router.get("/support/tickets/:number", getSupportTicket);
+router.post("/support/tickets/:number/messages", replySupportTicket);
+router.post("/support/tickets/:number/feedback", rateSupportTicket);
 
 router.use((req, res, next) => next(new V1Error(404, "NOT_FOUND", `No API v1 route ${req.method} ${req.path}`)));
 router.use(v1ErrorHandler);

@@ -247,6 +247,8 @@ curl -X POST https://<dashboard>/api/external/register -H "Content-Type: applica
 The plan is matched by name (any case) and must be priced 0 with a pool that has stock; paid plans
 go through checkout. No key is needed because a desktop app can't keep one secret, so it is limited
 to 20 calls per hour per IP. If you do send `x-api-key`, it must be one of this organization's keys.
+A partner's referral code (`?ref=` on the link that brought the user, or one saved by the app) can be
+sent as `"ref"`: the sign-up is then credited to that partner in Licentic's referral program.
 After choosing a password the customer signs in to the app with email and password
 (`POST /api/external/customer-login` with the API key from your backend, or `POST /api/user/login`).
 
@@ -272,7 +274,48 @@ curl -X POST https://<dashboard>/api/v1/license/extend -H "x-api-key: lk_..." -H
 - Every extension is in the audit log (`license.extended`). Errors carry `success: false` and
   `message` next to the usual `error.code`.
 
-## 7. Go-live checklist
+## 7. Support tickets (help desk)
+
+Every request becomes a numbered ticket (#1001, #1002…) in Licentic under **Support**, with stages
+**Open → In progress → Waiting on customer → Resolved → Closed**, a priority, the person handling it,
+a conversation with images, and the customer's 1–5 rating once it's resolved. The customer is
+emailed a private link to follow it, reply and add screenshots (no account needed); signed-in
+customers also see their requests under **Support** in the customer portal.
+
+**On a product's website** (no key): Support → Website & API builds the snippet.
+
+```html
+<script src="https://<dashboard>/api/public/support-widget.js" data-product="GEOTRACK_X3QS" async></script>
+<!-- or a form inside a page -->
+<div data-licentic-support="GEOTRACK_X3QS"></div>
+<script src="https://<dashboard>/api/public/support-widget.js" async></script>
+```
+
+Your own form can post `POST /api/public/support/<code>` `{ name, email, subject, message,
+category?, images? }` (10 per hour per visitor) → `{ reference: "#1042", url }`.
+
+**From inside a product** (server side, organization API key):
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/support/tickets` | `{ email, name, subject, message, category?, priority?, licenseKey? \| productCode?, images?, externalId?, phone?, company? }` → `201 { ticket, url }` |
+| GET | `/api/v1/support/tickets?email=` | A customer's tickets (`&status=`) |
+| GET | `/api/v1/support/tickets/{number}` | The ticket and its conversation (no internal notes) |
+| POST | `/api/v1/support/tickets/{number}/messages` | The customer's reply `{ message, images? }` (reopens a waiting or resolved ticket) |
+| POST | `/api/v1/support/tickets/{number}/feedback` | `{ rating 1-5, comment? }` once resolved |
+
+- `images`: up to 5 per message, each `"data:image/png;base64,..."` or `{ "name", "data" }`;
+  PNG, JPEG, GIF, WebP, BMP or AVIF up to 3 MB (SVG is refused).
+- `externalId`: your own id for the ticket; sending it again returns the same ticket (`200`,
+  `"duplicate": true`), so retries are safe.
+- `url` is the customer's page for the ticket: open it from your app to show the conversation.
+- `category`: `TECHNICAL_SUPPORT`, `BUG_REPORT`, `BILLING_QUESTION`, `FEATURE_REQUEST`,
+  `SALES_INQUIRY`, `DEMO_REQUEST`, `ENTERPRISE_CUSTOM_PLAN`, `OTHER`. `priority`: `low`, `normal`,
+  `high`, `urgent`.
+- Use the organization's own key (a product-limited key sees that product's tickets only); the old
+  global `EXTERNAL_API_KEY` is refused for tickets.
+
+## 8. Go-live checklist
 
 The Developers page shows it per product: features → plans → a pool with stock → API key →
 (optional) webhook → first API call. The full API description is at `/api/docs/openapi.json`.

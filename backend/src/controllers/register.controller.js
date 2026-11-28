@@ -1,6 +1,7 @@
 /**
  * Sign-up from inside a product (e.g. the TallyConnect desktop agent):
- *   POST /api/external/register { name, mobile, email, productId, plan: "Free" }
+ *   POST /api/external/register { name, mobile, email, productId, plan: "Free", ref? }
+ * (ref: a partner's referral code, from their link: the sign-up is credited to that partner)
  * Creates the customer in the organization that owns the product, gives them an active license of
  * the free plan, and emails a link to choose their password. They then sign in to the product
  * with that email and password (POST /api/external/customer-login or /api/user/login).
@@ -22,6 +23,8 @@ import { CUSTOMER_PROJECT, findCustomerByEmail, normalizeEmail } from "../utils/
 import { issueInvite, unusablePassword } from "../services/invite.service.js";
 import { activateFreePlan } from "../services/freePlan.service.js";
 import { recordAudit } from "../services/audit.service.js";
+import { referralForPurchase } from "../services/referral.service.js";
+import { ReferralEvent } from "../models/referral.model.js";
 import logger from "../config/logger.config.js";
 
 export const REGISTER_SUCCESS = "Registration successful! A link has been sent to your email to set your password.";
@@ -98,6 +101,11 @@ export const registerFromApp = async (req, res) => {
         throw err;
       }
 
+      // A partner's referral code (from their link, passed on by the app) credits this sign-up
+      if (body.ref) {
+        await referralForPurchase({ user, isNewUser: true, code: String(body.ref), tenantId, productId: product._id }).catch(() => null);
+      }
+
       let activation;
       try {
         activation = await activateFreePlan({ user, pool, billingCycle: "monthly" });
@@ -105,6 +113,7 @@ export const registerFromApp = async (req, res) => {
         // Nothing half-made is left behind: the same details can be sent again
         await withoutTenantScope(async () => {
           await Transaction.deleteMany({ userId: user._id });
+          await ReferralEvent.deleteMany({ customerId: user._id });
           await User.deleteOne({ _id: user._id });
         });
         if (err.statusCode) return fail(res, err.statusCode === 409 ? 409 : 400, "ACTIVATION_FAILED", err.message);

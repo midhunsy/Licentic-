@@ -31,7 +31,9 @@ const CACHE_SECONDS = 60;
 export const publicCors = (req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  // The dashboard's own pages (checkout, referral links) may carry a signed-in person's token;
+  // it is ignored here but must not make the browser refuse the request. No cookies are allowed.
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-Id, X-Api-Key");
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();

@@ -61,7 +61,8 @@ const navLinks = [
   { to: "/hierarchy-view",      label: "Hierarchy View",      icon: Network,    roles: ["company","distributor","channel_partner"] },
   { to: "/referrals",           label: "Referrals",           icon: Share,      roles: ["company","distributor","channel_partner"] },
   { to: "/partner-program",     label: "Partner Program",     icon: Network,    roles: ["company","distributor"],                  badge: "partner" },
-  { to: "/customer-support",    label: "Customer Support",    icon: Headphones, roles: ["company"],                                badge: "support" },
+  { to: "/customer-support",    label: "Support",             icon: Headphones, roles: ["company"],                                badge: "support" },
+  { to: "/support",             label: "Support",             icon: Headphones, roles: ["customer"] },
   { to: "/feedback",            label: "Feedback",            icon: MessageSquareText, roles: ["company"],                         badge: "feedback" },
   { to: "/developers",          label: "Developers",          icon: Code2,      roles: ["company"] },
   { to: "/api-keys",            label: "API Keys",            icon: KeyRound,   roles: ["company"] },
@@ -114,12 +115,15 @@ const DashboardSidebar = ({ isMobileOpen, onClose }) => {
     const fn = async () => {
       if (user.role !== "company" && !staffCan(user, "support")) return;
       try {
-        // Count endpoint instead of downloading every ticket each minute
-        const r = await API.get("/api/customer-support/count?status=OPEN");
-        setSupportCount(r.data.data?.count || 0);
+        // Tickets waiting on the organization (new, reopened, in progress)
+        const r = await API.get("/api/support/count");
+        setSupportCount(r.data.count || 0);
       } catch (e) { console.error("Error fetching support tickets count:", e); }
     };
-    fn(); const id = setInterval(fn, 60000); return () => clearInterval(id);
+    // The Support page announces replies and stage changes, so the badge follows at once
+    fn(); const id = setInterval(fn, 60000);
+    window.addEventListener("licentic:support-changed", fn);
+    return () => { clearInterval(id); window.removeEventListener("licentic:support-changed", fn); };
   }, [user]);
 
   useEffect(() => {

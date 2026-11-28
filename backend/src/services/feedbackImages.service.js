@@ -161,7 +161,7 @@ const signedFetch = async (storage, { bucket, key, query }) => {
 };
 
 // Only raster images, recognized by their first bytes (SVG can carry scripts, so it's refused)
-const sniffImageType = (buf) => {
+export const sniffImageType = (buf) => {
   if (buf.length >= 8 && buf[0] === 0x89 && buf.toString("ascii", 1, 4) === "PNG") return "image/png";
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
   if (buf.length >= 6 && buf.toString("ascii", 0, 4) === "GIF8") return "image/gif";

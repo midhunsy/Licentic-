@@ -224,6 +224,7 @@ const build = async () => {
                 email: { type: "string", format: "email" },
                 productId: { type: "string", description: "The product's id or its code from the Products page" },
                 plan: { type: "string", default: "Free", description: "Name of a free plan of that product" },
+                ref: { type: "string", description: "A partner's referral code (from their link): credits the sign-up to that partner" },
               },
             },
           },
@@ -236,6 +237,37 @@ const build = async () => {
         409: { description: "User already exists, or the plan has no units left" },
       },
     },
+  };
+  const supportForm = {
+    type: "object",
+    required: ["name", "email", "subject"],
+    properties: {
+      name: { type: "string" },
+      email: { type: "string", format: "email" },
+      subject: { type: "string" },
+      message: { type: "string" },
+      category: { type: "string" },
+      images: { type: "array", items: { type: "string", description: "data:image/png;base64,..." }, maxItems: 5 },
+    },
+  };
+  paths["/api/public/support/{code}"] = {
+    post: {
+      tags: ["Support"],
+      summary: "A product website's support form or widget raises a ticket (no key; 10/hour per visitor) -> { reference, url }",
+      security: [],
+      parameters: [{ name: "code", in: "path", required: true, schema: { type: "string" } }],
+      requestBody: { required: true, content: { "application/json": { schema: supportForm } } },
+      responses: { 201: { description: "Ticket raised" }, 400: { $ref: "#/components/responses/Error" }, 404: { description: "Unknown product" } },
+    },
+  };
+  paths["/api/public/support/t/{token}"] = {
+    get: { tags: ["Support"], summary: "The customer's private page for a ticket (conversation without internal notes)", security: [], parameters: [{ name: "token", in: "path", required: true, schema: { type: "string" } }], responses: { 200: { description: "Ticket" }, 404: { description: "Invalid link" } } },
+  };
+  paths["/api/public/support/t/{token}/messages"] = {
+    post: { tags: ["Support"], summary: "The customer replies (reopens a waiting or resolved ticket) { message, images? }", security: [], parameters: [{ name: "token", in: "path", required: true, schema: { type: "string" } }], responses: { 201: { description: "Sent" }, 409: { description: "Closed" } } },
+  };
+  paths["/api/public/support/t/{token}/feedback"] = {
+    post: { tags: ["Support"], summary: "The customer rates the help once resolved { rating 1-5, comment? }", security: [], parameters: [{ name: "token", in: "path", required: true, schema: { type: "string" } }], responses: { 200: { description: "Saved" }, 409: { description: "Not resolved yet" } } },
   };
   paths["/health"] = { get: { tags: ["Health"], summary: "Liveness", security: [], responses: { 200: { description: "Process is up" } } } };
   paths["/health/ready"] = {

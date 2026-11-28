@@ -56,7 +56,9 @@ export const describeRule = (rule, settings) => {
   if (!rule || !(rule.value > 0)) return "No reward";
   const what = rule.type === "fixed" ? `₹${Number(rule.value).toLocaleString("en-IN")} per payment` : `${rule.value}% of each payment (before GST)`;
   const when = settings.appliesTo === "first" ? "on the client's first purchase" : settings.recurringMonths > 0 ? `on every payment for ${settings.recurringMonths} months after their first purchase` : "on every payment the client makes";
-  return `${what}, ${when}, payable ${settings.holdDays} day${settings.holdDays === 1 ? "" : "s"} after the payment`;
+  const hold = Number(settings.holdDays) || 0;
+  const payable = hold > 0 ? `payable ${hold} day${hold === 1 ? "" : "s"} after the payment` : "payable straight away";
+  return `${what}, ${when}, ${payable}`;
 };
 
 /**

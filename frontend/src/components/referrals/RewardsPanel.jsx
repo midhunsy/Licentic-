@@ -6,7 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+// Minus first (−₹477.6), never "₹-477.6"
+const inr = (n) => {
+  const v = Number(n || 0);
+  return `${v < 0 ? "−" : ""}₹${Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+};
 const day = (d) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "–");
 const ROLE = { distributor: "Distributor", channel_partner: "Channel partner" };
 const STAGE = {
@@ -14,6 +18,8 @@ const STAGE = {
   payable: ["Ready to pay", "bg-sky-50 text-sky-700"],
   paid: ["Paid", "bg-emerald-50 text-emerald-700"],
   reversed: ["Cancelled (refund)", "bg-gray-100 text-gray-500 line-through"],
+  // A refund after the reward was paid: the partner owes it back, so it comes off their next payout
+  deduct: ["Comes off the next payout", "bg-amber-50 text-amber-800"],
 };
 const METHODS = [["bank_transfer", "Bank transfer"], ["upi", "UPI"], ["cheque", "Cheque"], ["cash", "Cash"], ["other", "Other"], ["wallet", "Credit to their Licentic wallet"]];
 const selectCls = "h-10 rounded-lg border border-gray-200 bg-white px-2 text-sm text-gray-900";
@@ -103,7 +109,12 @@ export default function RewardsPanel({ isOrg, partnerId, reloadKey, onChanged })
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[["In hold period", t.waiting], ["Ready to pay", t.payable], ["Paid", t.paid], ["Taken back by refunds", t.refunds]].map(([l, v]) => (
+        {[
+          ["In hold period", t.waiting],
+          t.payable < 0 ? ["Owed back (comes off the next payout)", -t.payable] : ["Ready to pay", t.payable],
+          ["Paid", t.paid],
+          ["Taken back by refunds", t.refunds],
+        ].map(([l, v]) => (
           <div key={l} data-surface className="rounded-xl border border-gray-200 bg-white p-4 shadow-xs">
             <div className="text-xs font-medium text-gray-500">{l}</div>
             <div className="mt-1 text-xl font-bold text-gray-900">{inr(v)}</div>
@@ -130,10 +141,16 @@ export default function RewardsPanel({ isOrg, partnerId, reloadKey, onChanged })
                   <td className="px-4 py-2.5"><div className="font-medium text-gray-900">{p.name}</div><div className="text-xs text-gray-500">{ROLE[p.role] || ""}</div></td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{p.rewards}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{inr(p.waiting)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums font-semibold">{inr(p.payable)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums font-semibold">
+                    {p.payable < 0 ? (
+                      <span className="text-amber-700" title="A refund after this partner was paid: it comes off their next payout">owes {inr(-p.payable)}</span>
+                    ) : (
+                      inr(p.payable)
+                    )}
+                  </td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{inr(p.paid)}</td>
                   <td className="px-4 py-2.5 text-right">
-                    <Button size="sm" disabled={!(p.payable > 0)} onClick={() => setPaying(p)}><Banknote /> Pay</Button>
+                    <Button size="sm" disabled={!(p.payable > 0)} title={p.payable > 0 ? undefined : "Nothing is ready to pay"} onClick={() => setPaying(p)}><Banknote /> Pay</Button>
                   </td>
                 </tr>
               ))}
@@ -170,7 +187,7 @@ export default function RewardsPanel({ isOrg, partnerId, reloadKey, onChanged })
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {rewards.rewards.map((r) => {
-                  const [label, tone] = STAGE[r.stage] || STAGE.waiting;
+                  const [label, tone] = (r.amount < 0 && r.stage === "payable" ? STAGE.deduct : STAGE[r.stage]) || STAGE.waiting;
                   return (
                     <tr key={r.id}>
                       <td className="px-4 py-2.5 whitespace-nowrap">{day(r.earnedAt)}</td>

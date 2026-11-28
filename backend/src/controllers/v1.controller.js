@@ -14,6 +14,9 @@ import { normalizeEmail } from "../utils/projectScope.js";
 import logger from "../config/logger.config.js";
 import { cleanFeedback, recordFeedback } from "../services/feedback.service.js";
 import { extendLicense as extendLicenseService, ExtensionError } from "../services/licenseExtension.service.js";
+import CustomerSupport from "../models/customerSupport.model.js";
+import ApiError from "../utils/ApiError.js";
+import { addMessage, conversationOf, createTicket, presentTicket, rateTicket, ticketLink } from "../services/support.service.js";
 
 export class V1Error extends Error {
   constructor(status, code, message) {
@@ -263,6 +266,106 @@ export const extendLicense = v1(async (req, res) => {
     if (err instanceof ExtensionError) throw new V1Error(err.status, err.code, err.message);
     throw err;
   }
+});
+
+// ---------------------------------------------------------------- support tickets
+
+const V1_CODES = { 400: "INVALID_REQUEST", 403: "FORBIDDEN", 404: "NOT_FOUND", 409: "CONFLICT", 413: "IMAGE_TOO_LARGE", 415: "UNSUPPORTED_IMAGE" };
+// Support calls: the service's errors in the v1 shape
+const v1Support = (handler) =>
+  v1(async (req, res) => {
+    // Ticket numbers belong to one organization: the old global key can't tell which
+    if (req.integration?.legacy) throw new V1Error(403, "ORGANIZATION_KEY_REQUIRED", "Use your organization's API key (API keys page) for support tickets");
+    try {
+      await handler(req, res);
+    } catch (err) {
+      if (err instanceof ApiError) throw new V1Error(err.statusCode, V1_CODES[err.statusCode] || "INVALID_REQUEST", err.message);
+      throw err;
+    }
+  });
+
+const ticketByNumber = async (req) => {
+  const n = Number(String(req.params.number || "").replace(/^#/, ""));
+  if (!Number.isInteger(n) || n < 1) throw new V1Error(400, "INVALID_TICKET_NUMBER", "Use the ticket number, e.g. 1042");
+  const filter = { number: n };
+  if (req.integration?.productId) filter.productId = req.integration.productId;
+  const ticket = await CustomerSupport.findOne(filter).select("+accessToken").populate("productId", "name").lean();
+  if (!ticket) throw new V1Error(404, "TICKET_NOT_FOUND", "No support ticket with this number");
+  return ticket;
+};
+
+const ticketOut = async (ticket, { withMessages = false } = {}) => ({
+  ticket: presentTicket(ticket, { forCustomer: true }),
+  // The customer's own page for this ticket (open it in a browser from the app)
+  url: ticketLink(ticket.accessToken),
+  ...(withMessages ? { messages: await conversationOf(ticket, { forCustomer: true }) } : {}),
+});
+
+// POST /api/v1/support/tickets { email, name, subject, message, category?, priority?, licenseKey? | productCode?, images?, externalId?, phone?, company? }
+export const createSupportTicket = v1Support(async (req, res) => {
+  const b = req.body || {};
+  let product = null;
+  let license = null;
+  if (b.licenseKey) {
+    license = await findLicense(req, b.licenseKey);
+    product = await Product.findById(license.productId).select("name productId tenantId").lean();
+  } else if (req.integration?.productId) {
+    product = await Product.findById(req.integration.productId).select("name productId tenantId").lean();
+  } else if (b.productCode) {
+    product = await Product.findOne({ productId: String(b.productCode).trim().toUpperCase() }).select("name productId tenantId").lean();
+    if (!product) throw new V1Error(404, "PRODUCT_NOT_FOUND", "No product with this code");
+  }
+  const { ticket, duplicate } = await createTicket({
+    tenantId: product?.tenantId || req.integration.tenantId,
+    product,
+    licenseId: license?._id || null,
+    name: b.name,
+    email: b.email || (license ? (await User.findById(license.ownerUserId).select("email").lean())?.email : null),
+    phone: b.phone,
+    company: b.company,
+    subject: b.subject,
+    message: b.message,
+    category: b.category,
+    priority: b.priority,
+    images: b.images,
+    externalId: b.externalId,
+    channel: "app",
+    req,
+  });
+  const full = await CustomerSupport.findById(ticket._id).select("+accessToken").populate("productId", "name").lean();
+  res.status(duplicate ? 200 : 201).json({ success: true, duplicate, ...(await ticketOut(full)) });
+});
+
+// GET /api/v1/support/tickets?email=&status=
+export const listSupportTickets = v1Support(async (req, res) => {
+  const email = normalizeEmail(req.query.email || "");
+  if (!/^\S+@\S+\.\S+$/.test(email)) throw new V1Error(400, "INVALID_EMAIL", "Pass the customer's email: ?email=");
+  const filter = { email };
+  if (req.integration?.productId) filter.productId = req.integration.productId;
+  if (req.query.status) filter.status = String(req.query.status).toUpperCase();
+  const rows = await CustomerSupport.find(filter).sort({ lastMessageAt: -1 }).limit(100).populate("productId", "name").lean();
+  res.status(200).json({ success: true, tickets: rows.map((t) => presentTicket(t, { forCustomer: true })) });
+});
+
+// GET /api/v1/support/tickets/:number
+export const getSupportTicket = v1Support(async (req, res) => {
+  const ticket = await ticketByNumber(req);
+  res.status(200).json({ success: true, ...(await ticketOut(ticket, { withMessages: true })) });
+});
+
+// POST /api/v1/support/tickets/:number/messages { message, images? } — the customer's reply
+export const replySupportTicket = v1Support(async (req, res) => {
+  const ticket = await ticketByNumber(req);
+  await addMessage({ ticket, author: { type: "customer", id: ticket.customerId || null, name: ticket.fullName }, body: req.body?.message, images: req.body?.images, req });
+  const fresh = await CustomerSupport.findById(ticket._id).select("+accessToken").populate("productId", "name").lean();
+  res.status(201).json({ success: true, ...(await ticketOut(fresh, { withMessages: true })) });
+});
+
+// POST /api/v1/support/tickets/:number/feedback { rating 1-5, comment? }
+export const rateSupportTicket = v1Support(async (req, res) => {
+  const ticket = await ticketByNumber(req);
+  const updated = await rateTicket({ ticket, score: req.body?.rating, comment: req.body?.comment, req });
+  res.status(200).json({ success: true, ticket: presentTicket(updated, { forCustomer: true }) });
 });
 
 // Error shape for everything under /api/v1 (success/message mirror it for simple clients)
