@@ -4,6 +4,7 @@ import { ImagePlus, Loader2, Send, Star, X, Lock, Download, ImageOff } from "luc
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { STATUS, CUSTOMER_STATUS, STAGE_ORDER, when } from "@/lib/support";
+import { shrinkImage } from "@/lib/shrinkImage";
 
 export function StatusBadge({ status, customer = false }) {
   const [label, tone] = (customer ? CUSTOMER_STATUS : STATUS)[status] || [status, "bg-gray-100 text-gray-600 border-gray-200"];
@@ -133,32 +134,29 @@ export function Conversation({ messages, load, customer = false }) {
 // ---------------------------------------------------------------- reply box
 
 const MAX_FILES = 5;
-const MAX_BYTES = 3 * 1024 * 1024;
-const readFile = (file) =>
-  new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve({ name: file.name, data: r.result });
-    r.onerror = () => reject(new Error(`Couldn't read ${file.name}`));
-    r.readAsDataURL(file);
-  });
+const MAX_ORIGINAL = 25 * 1024 * 1024; // a phone photo before it's shrunk
 
-/** Screenshots to send: up to 5 images of 3 MB, as data URLs. */
+/** Screenshots to send: up to 5 images, shrunk in the browser (phone photos are large), as data URLs. */
 export function ImagePicker({ files, setFiles, onError, disabled }) {
   const input = useRef(null);
+  const [busy, setBusy] = useState(false);
   const pick = async (list) => {
     const chosen = Array.from(list || []);
     const room = MAX_FILES - files.length;
     if (chosen.length > room) onError?.(`Up to ${MAX_FILES} images per message`);
     const ok = chosen.slice(0, room).filter((f) => {
-      if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) return onError?.(`${f.name} isn't a PNG, JPEG, GIF or WebP image`), false;
-      if (f.size > MAX_BYTES) return onError?.(`${f.name} is larger than 3 MB`), false;
+      if (!/^image\//.test(f.type)) return onError?.(`${f.name} isn't an image`), false;
+      if (f.size > MAX_ORIGINAL) return onError?.(`${f.name} is too large`), false;
       return true;
     });
+    setBusy(true);
     try {
-      const read = await Promise.all(ok.map(readFile));
+      const read = await Promise.all(ok.map((f) => shrinkImage(f)));
       setFiles((cur) => [...cur, ...read]);
     } catch (e) {
       onError?.(e.message);
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -173,11 +171,11 @@ export function ImagePicker({ files, setFiles, onError, disabled }) {
       ))}
       {files.length < MAX_FILES && (
         <>
-          <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => input.current?.click()}><ImagePlus /> Add screenshots</Button>
+          <Button type="button" variant="outline" size="sm" disabled={disabled || busy} onClick={() => input.current?.click()}>{busy ? <Loader2 className="animate-spin" /> : <ImagePlus />} Add screenshots</Button>
           <input
             ref={input}
             type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp"
+            accept="image/*"
             multiple
             className="hidden"
             onChange={(e) => {
@@ -187,7 +185,7 @@ export function ImagePicker({ files, setFiles, onError, disabled }) {
           />
         </>
       )}
-      <span className="text-xs text-gray-400">Up to 5 images, 3 MB each</span>
+      <span className="text-xs text-gray-400">Up to 5 images</span>
     </div>
   );
 }
@@ -218,7 +216,7 @@ export function Composer({ onSend, agent = false, disabled = false, placeholder 
       setStatus("");
       setInternal(false);
     } catch (err) {
-      setError(err.response?.data?.message || err.message || "Couldn't send");
+      setError(err.response?.status === 413 ? "The screenshots are too large to send: try fewer at a time" : err.response?.data?.message || err.message || "Couldn't send");
     } finally {
       setBusy(false);
     }

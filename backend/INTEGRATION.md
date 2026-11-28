@@ -209,8 +209,18 @@ curl -X POST https://<dashboard>/api/v1/feedback -H "x-api-key: lk_..." -H "Cont
 Without a license key, send `productCode` instead. Feedback whose email matches a customer is
 linked to that customer automatically.
 
-**Images:** upload the screenshots to your MinIO (or other S3-compatible) bucket first, then send
-their object keys, up to 5:
+**Screenshots (simplest):** send the picture itself with the feedback, up to 5, each a data URL
+(`"data:image/png;base64,..."`), plain base64, or `{ "name", "data" }`; PNG, JPEG, GIF, WebP, BMP or
+AVIF up to 5 MB each (shrink phone photos first if you can). The field may be called `images`,
+`screenshot(s)`, `image`, `attachments` or `photos`. Licentic keeps them and shows them with the
+feedback. The website widget has an "Add screenshot" button (`data-screenshots="off"` hides it).
+
+```json
+{ "licenseKey": "...", "message": "Map screen crashes", "screenshot": "data:image/jpeg;base64,/9j/4AAQ..." }
+```
+
+**Or from your own bucket:** upload the screenshots to your MinIO (or other S3-compatible) bucket
+first, then send their object keys, up to 5:
 
 ```json
 { "licenseKey": "...", "message": "Sync fails", "images": ["feedback/2026/11/shot.png", "s3://other-bucket/photo.jpg"] }

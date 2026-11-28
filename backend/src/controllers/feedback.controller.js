@@ -20,7 +20,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import mongoose from "mongoose";
-import Feedback, { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from "../models/feedback.model.js";
+import Feedback, { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES, FeedbackAttachment } from "../models/feedback.model.js";
 import ApiError from "../utils/ApiError.js";
 import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/ApiResponse.js";
@@ -39,7 +39,8 @@ export const submitPublicFeedback = catchAsync(async (req, res) => {
   // A hidden field only bots fill in: answer as if it worked, store nothing
   if (req.body?.website) return res.status(201).json({ success: true, message: "Thank you for your feedback" });
 
-  const fields = cleanFeedback({ ...req.body, images: undefined, attachments: undefined, imageKeys: undefined });
+  // Screenshots uploaded from the form are kept; keys of files in the organization's bucket aren't accepted here
+  const fields = cleanFeedback(req.body, { allowBucketKeys: false });
   const saved = await recordFeedback({ product, fields, source: "website", userAgent: req.get("user-agent") });
   res.status(saved.duplicate ? 200 : 201).json({ success: true, message: "Thank you for your feedback", id: saved._id, duplicate: !!saved.duplicate });
 });
@@ -67,7 +68,13 @@ const present = (f) => ({
   source: f.source,
   pageUrl: f.pageUrl,
   externalId: f.externalId || null,
-  images: (f.images || []).map((img, index) => ({ index, name: img.name || img.key.split("/").pop(), key: img.key, bucket: img.bucket || null })),
+  images: (f.images || []).map((img, index) => ({
+    index,
+    name: img.name || (img.key ? img.key.split("/").pop() : "screenshot"),
+    key: img.key || null,
+    bucket: img.bucket || null,
+    uploaded: !!img.attachmentId,
+  })),
   status: f.status,
   note: f.note,
   handledBy: f.handledBy ? { id: f.handledBy._id, name: f.handledBy.name } : null,
@@ -181,7 +188,17 @@ export const feedbackImage = catchAsync(async (req, res, next) => {
   if (!doc) return next(new ApiError(404, "Feedback not found"));
   const ref = doc.images?.[Number(req.params.index)];
   if (!ref || !/^\d+$/.test(req.params.index)) return next(new ApiError(404, "No such image on this feedback"));
-  const { buffer, contentType } = await readImage(await storageFor(doc.tenantId), ref);
+  let buffer;
+  let contentType;
+  if (ref.attachmentId) {
+    // Uploaded with the feedback: kept in Licentic
+    const att = await FeedbackAttachment.findOne({ _id: ref.attachmentId, feedbackId: doc._id }).select("+data contentType").lean();
+    if (!att) return next(new ApiError(404, "The screenshot is missing"));
+    buffer = Buffer.isBuffer(att.data) ? att.data : Buffer.from(att.data?.buffer ?? att.data ?? []);
+    contentType = att.contentType;
+  } else {
+    ({ buffer, contentType } = await readImage(await storageFor(doc.tenantId), ref));
+  }
   res.setHeader("Content-Type", contentType);
   res.setHeader("Cache-Control", "private, max-age=300");
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -267,7 +284,7 @@ export const exportFeedback = catchAsync(async (req, res) => {
       f.pageUrl,
       f.status,
       f.note,
-      (f.images || []).map((img) => (img.bucket ? `${img.bucket}/${img.key}` : img.key)).join(" "),
+      (f.images || []).map((img) => (img.attachmentId ? `(uploaded) ${img.name || "screenshot"}` : img.bucket ? `${img.bucket}/${img.key}` : img.key)).join(" "),
     ].map(csvCell).join(",")
   );
   res.setHeader("Content-Type", "text/csv; charset=utf-8");

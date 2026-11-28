@@ -35,7 +35,7 @@
     ["SALES_INQUIRY", "Sales question"],
     ["OTHER", "Something else"],
   ];
-  var MAX_FILES = 5, MAX_BYTES = 3 * 1024 * 1024;
+  var MAX_FILES = 5, MAX_BYTES = 25 * 1024 * 1024; // before shrinking
   var uid = 0;
 
   function h(tag, attrs, children) {
@@ -86,12 +86,27 @@
     document.head.appendChild(h("style", { "data-licentic-support-style": "" }, [css]));
   }
 
+  // Phone photos are large: the longest side becomes at most 1600 px (small PNG screenshots stay PNG)
   function readFile(file) {
     return new Promise(function (resolve, reject) {
-      var r = new FileReader();
-      r.onload = function () { resolve({ name: file.name, data: r.result }); };
-      r.onerror = function () { reject(new Error("Couldn't read " + file.name)); };
-      r.readAsDataURL(file);
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, hgt = img.naturalHeight, scale = Math.min(1, 1600 / Math.max(w, hgt));
+        var c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(w * scale));
+        c.height = Math.max(1, Math.round(hgt * scale));
+        var g = c.getContext("2d");
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        var png = file.type === "image/png" && file.size < 1.5 * 1024 * 1024 && scale === 1;
+        var base = String(file.name || "screenshot").replace(/\.[^.]+$/, "") || "screenshot";
+        resolve({ name: base + (png ? ".png" : ".jpg"), data: png ? c.toDataURL("image/png") : c.toDataURL("image/jpeg", 0.85) });
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error((file.name || "This image") + " can't be read. Please send a PNG or JPEG screenshot.")); };
+      img.src = url;
     });
   }
 
@@ -124,7 +139,7 @@
     var subject = h("input", { id: "lcs-subject-" + n, type: "text", maxlength: "200", required: true, placeholder: "In a few words" });
     var msg = h("textarea", { id: "lcs-msg-" + n, maxlength: "10000", placeholder: "What happened? What did you expect?" });
     var thumbs = h("div", { class: "lcs-files" });
-    var picker = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", multiple: true, style: "display:none" });
+    var picker = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none" });
     var attach = h("label", { class: "lcs-attach" }, ["📎 Add screenshots", picker]);
     var trap = h("input", { type: "text", name: "website", tabindex: "-1", autocomplete: "off", "aria-hidden": "true" });
     var err = h("div", { class: "lcs-err", role: "alert" });
@@ -147,8 +162,8 @@
       var room = MAX_FILES - files.length;
       if (chosen.length > room) err.textContent = "Up to " + MAX_FILES + " screenshots.";
       chosen = chosen.slice(0, room).filter(function (f) {
-        if (f.size > MAX_BYTES) { err.textContent = f.name + " is larger than 3 MB."; return false; }
-        if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { err.textContent = f.name + " isn't an image."; return false; }
+        if (f.size > MAX_BYTES) { err.textContent = f.name + " is too large."; return false; }
+        if (!/^image\//.test(f.type)) { err.textContent = f.name + " isn't an image."; return false; }
         return true;
       });
       Promise.all(chosen.map(readFile)).then(function (read) { files = files.concat(read); paint(); }).catch(function (e) { err.textContent = e.message; });

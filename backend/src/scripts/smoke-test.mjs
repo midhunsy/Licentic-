@@ -1962,6 +1962,28 @@ const run = async () => {
   const webImgList = await call("GET", `/api/feedback?q=${encodeURIComponent("Website with image try")}`, { token: companyToken3 });
   check("Feedback images: the public website form can't attach bucket images", webImg.status === 201 && webImgList.json?.feedback?.[0]?.images?.length === 0, JSON.stringify(webImgList.json?.feedback?.[0]?.images));
 
+  // Screenshots sent with the feedback itself (from a phone app or the website form) are kept in Licentic
+  {
+    const { PNG_BYTES } = await import("./fake-minio.mjs");
+    const b64 = PNG_BYTES.toString("base64");
+    const fromApp = await v1call("POST", "/feedback", { licenseKey: p4Key, rating: 2, message: "Phone app screenshot", screenshot: `data:image/png;base64,${b64}` });
+    const fromApp2 = await v1call("POST", "/feedback", { licenseKey: p4Key, message: "Plain base64 under attachments", attachments: [{ name: "crash.png", base64: b64 }] });
+    const fromWeb = await call("POST", `/api/public/feedback/${fbCode}`, { body: { rating: 4, message: "Website with a phone screenshot", images: [{ name: "phone.png", data: `data:image/png;base64,${b64}` }] } });
+    const find = async (q) => (await call("GET", `/api/feedback?status=all&q=${encodeURIComponent(q)}`, { token: companyToken3 })).json?.feedback?.[0];
+    const [a, b, w] = [await find("Phone app screenshot"), await find("Plain base64 under attachments"), await find("Website with a phone screenshot")];
+    const img = async (f) => fetch(`${BASE}/api/feedback/${f?.id}/images/0`, { headers: { Authorization: `Bearer ${companyToken3}` } });
+    const [ia, ib, iw] = [await img(a), await img(b), await img(w)];
+    const isPng = async (r) => r.status === 200 && r.headers.get("content-type") === "image/png" && Buffer.from(await r.arrayBuffer()).slice(1, 4).toString() === "PNG";
+    check(
+      "Feedback screenshots: sent as data (screenshot / attachments fields, data URL or base64) or from the website form are kept and shown",
+      fromApp.status === 201 && fromApp2.status === 201 && fromWeb.status === 201 && a?.images?.[0]?.uploaded && b?.images?.[0]?.name === "crash.png" && w?.images?.length === 1 && (await isPng(ia)) && (await isPng(ib)) && (await isPng(iw)),
+      `${fromApp.status}/${fromApp2.status}/${fromWeb.status} ${JSON.stringify([a?.images, b?.images, w?.images])} ${ia.status}/${ib.status}/${iw.status}`
+    );
+    const huge = await v1call("POST", "/feedback", { licenseKey: p4Key, message: "too big", screenshot: `data:image/png;base64,${Buffer.concat([PNG_BYTES, Buffer.alloc(6 * 1024 * 1024)]).toString("base64")}` });
+    const svgShot = await v1call("POST", "/feedback", { licenseKey: p4Key, message: "svg", screenshot: `data:image/svg+xml;base64,${Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'>" + "x".repeat(400) + "</svg>").toString("base64")}` });
+    check("Feedback screenshots: over 5 MB refused (413), SVG refused (415)", huge.status === 413 && svgShot.status === 415, `${huge.status}/${svgShot.status}`);
+  }
+
   const retryNoImg = await v1call("POST", "/feedback", { licenseKey: p4Key, message: "Retry adds images", externalId: `IMG-${stamp}` });
   const retryImg = await v1call("POST", "/feedback", { licenseKey: p4Key, message: "Retry adds images", externalId: `IMG-${stamp}`, images: ["feedback/shots/screen 1.png"] });
   const retryList = await call("GET", `/api/feedback?status=all&q=${encodeURIComponent("Retry adds images")}`, { token: companyToken3 });

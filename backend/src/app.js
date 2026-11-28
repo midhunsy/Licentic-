@@ -98,7 +98,9 @@ const largeJsonBody = express.json({ limit: "2mb" });
 const supportJsonBody = express.json({ limit: "22mb" });
 // Larger bodies only where they are expected: a background photo, a spreadsheet's rows, screenshots
 const largeBodyPaths = (path) => path === "/api/user/me/background" || path === "/api/auth/me/background" || path.startsWith("/api/bulk/");
-const supportBodyPaths = (path) => path.startsWith("/api/support/") || path.startsWith("/api/public/support/") || path.startsWith("/api/v1/support/");
+const supportBodyPaths = (path) =>
+  path.startsWith("/api/support/") || path.startsWith("/api/public/support/") || path.startsWith("/api/v1/support/") ||
+  path === "/api/v1/feedback" || path.startsWith("/api/public/feedback/");
 app.use((req, res, next) => (supportBodyPaths(req.path) ? supportJsonBody : largeBodyPaths(req.path) ? largeJsonBody : jsonBody)(req, res, next));
 app.use(express.urlencoded({ extended: true }));
 // No database operators ($ne, $gt...) from request bodies reach a query

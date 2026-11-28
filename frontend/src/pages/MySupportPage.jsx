@@ -41,7 +41,7 @@ function NewRequest({ onCreated, onCancel }) {
       toast.success(`Request ${data.ticket.reference} sent. We'll reply here and by email.`);
       onCreated(data.ticket.id);
     } catch (err) {
-      toast.error(err.response?.data?.message || "Could not send your request");
+      toast.error(err.response?.status === 413 ? "The screenshots are too large to send: try fewer at a time" : err.response?.data?.message || "Could not send your request");
     } finally {
       setBusy(false);
     }

@@ -16,6 +16,7 @@
  *   data-position      floating button side: right (default) | left
  *   data-email         optional (default) | required | hidden
  *   data-user-name, data-user-email   fill in who is signed in (those fields are then not asked)
+ *   data-screenshots   on (default) | off: let people attach up to 3 screenshots (shrunk on the phone)
  *
  * Your own form: LicenticFeedback.send("GEOTRACK_X3QS", { rating: 5, category: "idea", message: "…" })
  * returns a promise. LicenticFeedback.open() opens the floating form.
@@ -71,6 +72,11 @@
       ".lcf-send{margin-top:14px;width:100%;border:0;border-radius:8px;background:var(--lcf-accent);color:#fff;font-weight:700;padding:10px;cursor:pointer;font-size:14px}" +
       ".lcf-send[disabled]{opacity:.6;cursor:default}" +
       ".lcf-err{color:#b91c1c;font-size:12px;margin-top:8px}" +
+      ".lcf-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}" +
+      ".lcf-thumb{position:relative;width:56px;height:56px;border-radius:8px;overflow:hidden;border:1px solid #e2e8f0}" +
+      ".lcf-thumb img{width:100%;height:100%;object-fit:cover}" +
+      ".lcf-thumb button{position:absolute;top:1px;right:1px;border:0;border-radius:999px;width:18px;height:18px;line-height:18px;padding:0;background:rgba(15,23,42,.7);color:#fff;cursor:pointer;font-size:12px}" +
+      ".lcf-attach{display:inline-block;margin-top:8px;border:1px dashed #94a3b8;border-radius:8px;padding:7px 12px;font-size:13px;color:#334155;cursor:pointer;background:#f8fafc}" +
       ".lcf-done{text-align:center;padding:18px 6px}" +
       ".lcf-done b{display:block;font-size:16px;margin-bottom:4px}" +
       ".lcf-fab{position:fixed;bottom:20px;z-index:2147483000;border:0;border-radius:999px;background:var(--lcf-accent);color:#fff;font-weight:700;padding:11px 18px;box-shadow:0 6px 20px rgba(15,23,42,.25);cursor:pointer;font-family:inherit;font-size:14px}" +
@@ -79,6 +85,30 @@
       ".lcf-close{position:absolute;top:10px;right:12px;background:none;border:0;font-size:20px;color:#64748b;cursor:pointer;line-height:1}" +
       "@media (max-width:420px){.lcf-row{grid-template-columns:1fr}}";
     document.head.appendChild(h("style", { "data-licentic-feedback-style": "" }, [css]));
+  }
+
+  // Phone photos are large: the longest side becomes at most 1600 px (small PNG screenshots stay PNG)
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, hgt = img.naturalHeight, scale = Math.min(1, 1600 / Math.max(w, hgt));
+        var c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(w * scale));
+        c.height = Math.max(1, Math.round(hgt * scale));
+        var g = c.getContext("2d");
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        var png = file.type === "image/png" && file.size < 1.5 * 1024 * 1024 && scale === 1;
+        var base = String(file.name || "screenshot").replace(/\.[^.]+$/, "") || "screenshot";
+        resolve({ name: base + (png ? ".png" : ".jpg"), data: png ? c.toDataURL("image/png") : c.toDataURL("image/jpeg", 0.85) });
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error((file.name || "This image") + " can't be read. Please send a PNG or JPEG screenshot.")); };
+      img.src = url;
+    });
   }
 
   function send(code, data) {
@@ -90,6 +120,7 @@
       body: JSON.stringify(Object.assign({ pageUrl: location.href }, data || {})),
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 413) throw new Error("The screenshots are too large to send. Try one at a time.");
         if (!r.ok) throw new Error(j.message || "Could not send your feedback. Please try again.");
         return j;
       });
@@ -149,6 +180,33 @@
     var err = h("div", { class: "lcf-err", role: "alert" });
     var btn = h("button", { type: "submit", class: "lcf-send", text: "Send feedback" });
 
+    // Screenshots (camera or gallery on a phone), up to 3
+    var shots = [];
+    var thumbs = h("div", { class: "lcf-files" });
+    var picker = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none" });
+    var attach = cfg.screenshots ? h("label", { class: "lcf-attach" }, ["📷 Add screenshot", picker]) : null;
+    function paintShots() {
+      thumbs.innerHTML = "";
+      shots.forEach(function (f, i) {
+        thumbs.appendChild(h("div", { class: "lcf-thumb" }, [
+          h("img", { src: f.data, alt: f.name }),
+          h("button", { type: "button", "aria-label": "Remove " + f.name, text: "×", onclick: function () { shots.splice(i, 1); paintShots(); } }),
+        ]));
+      });
+      if (attach) attach.style.display = shots.length >= 3 ? "none" : "";
+    }
+    picker.addEventListener("change", function () {
+      err.textContent = "";
+      var chosen = Array.prototype.slice.call(picker.files || []).filter(function (f) { return /^image\//.test(f.type); });
+      picker.value = "";
+      chosen = chosen.slice(0, 3 - shots.length);
+      attach.textContent = "Adding…";
+      Promise.all(chosen.map(shrink))
+        .then(function (read) { shots = shots.concat(read); })
+        .catch(function (e) { err.textContent = e.message; })
+        .then(function () { attach.textContent = "📷 Add screenshot"; attach.appendChild(picker); paintShots(); });
+    });
+
     var who = null;
     if (!knownName || emailMode !== "hidden") {
       var cells = [];
@@ -161,6 +219,7 @@
       h("label", { text: "How would you rate it?" }), starRow,
       h("label", { text: "What is it about?" }), typeRow,
       h("label", { for: "lcf-msg-" + n, text: "Your feedback" }), msg,
+      attach, thumbs,
       who,
       h("div", { class: "lcf-hp" }, [trap]),
       btn, err,
@@ -171,13 +230,14 @@
       err.textContent = "";
       var message = msg.value.trim();
       var email = knownEmail || emailInput.value.trim();
-      if (!state.rating && message.length < 2) { err.textContent = "Pick a rating or write a few words."; return; }
+      if (!state.rating && message.length < 2 && !shots.length) { err.textContent = "Pick a rating, write a few words or add a screenshot."; return; }
       if (emailMode === "required" && !email) { err.textContent = "Please add your email."; emailInput.focus(); return; }
       btn.disabled = true;
       btn.textContent = "Sending…";
       send(code, {
         rating: state.rating || null, category: state.category || "other", message: message,
         name: knownName || nameInput.value.trim() || null, email: email || null, website: trap.value,
+        images: shots,
       }).then(function () {
         onDone();
       }).catch(function (e2) {
@@ -218,6 +278,7 @@
       email: ["required", "hidden"].indexOf(opt(el, "email", "optional")) >= 0 ? opt(el, "email") : "optional",
       userName: opt(el, "user-name", null),
       userEmail: opt(el, "user-email", null),
+      screenshots: opt(el, "screenshots", "on") !== "off",
     };
   }
 

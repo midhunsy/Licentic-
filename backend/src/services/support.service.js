@@ -52,7 +52,7 @@ const text = (v, max) => {
  * Images sent with a message: up to 5, each a data URL ("data:image/png;base64,...") or
  * { name, data }. Only PNG, JPEG, GIF, WebP, BMP and AVIF, recognized by their bytes, up to 3 MB.
  */
-export const parseImages = (input) => {
+export const parseImages = (input, { maxBytes = MAX_IMAGE_BYTES } = {}) => {
   if (input === undefined || input === null || input === "") return [];
   const list = Array.isArray(input) ? input : [input];
   if (list.length > MAX_IMAGES) throw new ApiError(400, `Up to ${MAX_IMAGES} images per message`);
@@ -63,7 +63,7 @@ export const parseImages = (input) => {
     if (!m) throw new ApiError(400, "Images must be sent as base64 data (data:image/png;base64,...)");
     const buffer = Buffer.from(m[1].replace(/\s+/g, ""), "base64");
     if (!buffer.length) throw new ApiError(400, "An image is empty");
-    if (buffer.length > MAX_IMAGE_BYTES) throw new ApiError(413, `"${name}" is larger than 3 MB`);
+    if (buffer.length > maxBytes) throw new ApiError(413, `"${name}" is larger than ${Math.round(maxBytes / 1048576)} MB`);
     const contentType = sniffImageType(buffer);
     if (!contentType) throw new ApiError(415, `"${name}" isn't a PNG, JPEG, GIF, WebP, BMP or AVIF image`);
     return { name, contentType, buffer };

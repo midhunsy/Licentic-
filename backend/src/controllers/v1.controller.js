@@ -248,7 +248,9 @@ export const submitFeedback = v1(async (req, res) => {
   try {
     fields = cleanFeedback(body);
   } catch (err) {
-    throw new V1Error(400, "INVALID_FEEDBACK", err.message);
+    // Too large (413) and not an image (415) keep their status, so the app can tell the user why
+    const status = [413, 415].includes(err.statusCode) ? err.statusCode : 400;
+    throw new V1Error(status, status === 413 ? "IMAGE_TOO_LARGE" : status === 415 ? "UNSUPPORTED_IMAGE" : "INVALID_FEEDBACK", err.message);
   }
   const saved = await recordFeedback({ product, fields, source: "app", license, userAgent: req.get("user-agent") });
   // A retry of feedback already received (same externalId) answers 200 with the stored id
