@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { financialYear, splitGst, SAC_CODE } from "../../src/services/gst.service.js";
 import { amountInWords } from "../../src/services/invoice.service.js";
-import { priceForCycle, withGst, addBillingCycle, getPlanUserLimit, getLicenseUserLimit, toPaise } from "../../src/services/pricing.service.js";
+import { priceForCycle, withGst, addBillingCycle, getPlanUserLimit, getLicenseUserLimit, toPaise, resolvePurchaseUsers, MAX_PURCHASE_USERS } from "../../src/services/pricing.service.js";
 
 test("financial year runs April to March", () => {
   assert.equal(financialYear(new Date(2026, 2, 31)), "2025-26");
@@ -82,4 +82,21 @@ test("billing cycles add calendar months", () => {
   const end = addBillingCycle(new Date(2026, 0, 15), "quarterly");
   assert.equal(end.getMonth(), 3);
   assert.equal(end.getDate(), 15);
+});
+
+test("checkout quantity: defaults to the plan, may go up, never below or past the cap", () => {
+  const perNumber = { price: { amount: 300 }, features: new Map([["user-limit", 1]]), discountConfig: { yearly: 20 } };
+  assert.equal(resolvePurchaseUsers(perNumber, undefined), 1);
+  assert.equal(resolvePurchaseUsers(perNumber, ""), 1);
+  assert.equal(resolvePurchaseUsers(perNumber, 10), 10);
+  assert.equal(resolvePurchaseUsers(perNumber, "12"), 12);
+  assert.throws(() => resolvePurchaseUsers(perNumber, 0), /at least 1 user/);
+  assert.throws(() => resolvePurchaseUsers(perNumber, 2.5), /whole number/);
+  assert.throws(() => resolvePurchaseUsers(perNumber, MAX_PURCHASE_USERS + 1), /At most/);
+  assert.throws(() => resolvePurchaseUsers(plan, 3), /at least 10 users/); // a 10-user plan cannot be bought for 3
+  // Free plans ignore the quantity
+  assert.equal(resolvePurchaseUsers({ price: { amount: 0 }, features: new Map([["user-limit", 5]]) }, 50), 5);
+  // 10 numbers at Rs 300, yearly with 20% off: 300 x 12 x 10 x 0.8
+  assert.equal(priceForCycle(perNumber, "yearly", 10).subtotal, 28800);
+  assert.equal(withGst(priceForCycle(perNumber, "monthly", 10).subtotal).total, 3540);
 });

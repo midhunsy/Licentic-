@@ -12,6 +12,26 @@ import { openCheckout } from "@/lib/payments";
 const CYCLE_LABEL = { monthly: "Monthly", quarterly: "Quarterly", "half-yearly": "Half-yearly", yearly: "Yearly" };
 const CYCLE_NOUN = { monthly: "month", quarterly: "quarter", "half-yearly": "half-year", yearly: "year" };
 const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+const CYCLE_MONTHS = { monthly: 1, quarterly: 3, "half-yearly": 6, yearly: 12 };
+const CYCLE_DAYS = { monthly: 30, quarterly: 90, "half-yearly": 180, yearly: 365 };
+const round2 = (n) => Math.round(n * 100) / 100;
+
+// Same formula as the server's pricing service (which decides the real charge): unit price x
+// period x users, less the cycle discount, plus GST
+const quoteFor = (plan, cycle, users, gstRate) => {
+  const c = plan.cycles[cycle];
+  const perDay = plan.priceUnit === "per_user_per_day";
+  const base = round2(plan.unitPrice * (perDay ? CYCLE_DAYS[cycle] : CYCLE_MONTHS[cycle]) * users);
+  const subtotal = round2(base * (1 - (c.discountPct || 0) / 100));
+  const gst = round2((subtotal * gstRate) / 100);
+  return { beforeDiscount: base, discountPct: c.discountPct, subtotal, gst, total: round2(subtotal + gst), perMonth: round2(subtotal / CYCLE_MONTHS[cycle]) };
+};
+const clampUsers = (v, q) => Math.min(q.max, Math.max(q.min, Math.floor(Number(v)) || q.min));
+// "Maximum Users" -> "users"; a product's own wording such as "WhatsApp numbers" stays as written
+const quantityNoun = (label) => {
+  const noun = String(label || "Users").replace(/^(maximum|max\.?)\s+/i, "");
+  return /^users?$/i.test(noun) ? "users" : noun;
+};
 
 /**
  * Licentic's hosted checkout (/buy/:licenseId?cycle=yearly). Product websites link their
@@ -27,6 +47,9 @@ export default function CheckoutPage() {
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [cycle, setCycle] = useState(params.get("cycle") || "monthly");
+  // Per-user plans: how many users (e.g. WhatsApp numbers) to buy; ?users=5 pre-fills it
+  const [users, setUsers] = useState(null);
+  const [usersText, setUsersText] = useState("");
   // A partner referral (?ref=, or a referral link opened in the last 30 days) credits this purchase
   const [referral] = useState(() => currentReferral(params.get("ref")));
   const [form, setForm] = useState({ name: signedInCustomer?.name || "", email: signedInCustomer?.email || "", password: "" });
@@ -43,6 +66,11 @@ export default function CheckoutPage() {
         if (cancelled) return;
         setData(d);
         if (!d.cycles.includes(params.get("cycle"))) setCycle(d.plan.free ? "monthly" : "yearly");
+        if (d.plan.quantity) {
+          const start = clampUsers(params.get("users") || d.plan.users, d.plan.quantity);
+          setUsers(start);
+          setUsersText(String(start));
+        }
       })
       .catch((err) => !cancelled && setLoadError(err.response?.data?.message || "This plan isn't available"));
     return () => {
@@ -52,7 +80,7 @@ export default function CheckoutPage() {
   }, [licenseId]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const here = `/buy/${licenseId}?cycle=${cycle}`;
+  const here = `/buy/${licenseId}?cycle=${cycle}${users ? `&users=${users}` : ""}`;
 
   const pay = async (e) => {
     e.preventDefault();
@@ -65,6 +93,7 @@ export default function CheckoutPage() {
         email: form.email.trim(),
         licenseId,
         billingCycle: cycle,
+        ...(users ? { users } : {}),
         ...(referral ? { ref: referral } : {}),
         ...(form.password && !signedInCustomer ? { password: form.password } : {}),
       });
@@ -78,7 +107,7 @@ export default function CheckoutPage() {
       const { data: order } = await API.post("/api/payment/create-order", { userId: info.userId, licenseId, billingCycle: cycle, checkoutPass: info.checkoutPass });
       const paid = await openCheckout({
         order,
-        description: `${data.product.name} · ${data.plan.name} (${CYCLE_LABEL[cycle]})`,
+        description: `${data.product.name} · ${data.plan.name} (${CYCLE_LABEL[cycle]}${users ? `, ${users} ${data.plan.usersUnit}` : ""})`,
         prefill: { name: form.name.trim(), email: form.email.trim() },
       });
       await API.post("/api/payment/verify-payment", paid).catch(() => {}); // the webhook confirms it either way
@@ -109,7 +138,14 @@ export default function CheckoutPage() {
   }
 
   const { product, plan, seller, gstRate } = data;
-  const q = plan.cycles[cycle];
+  const qty = plan.quantity && users ? users : null;
+  const q = qty ? quoteFor(plan, cycle, qty, gstRate) : plan.cycles[cycle];
+  const unitWord = (n) => (n === 1 ? plan.usersUnit.replace(/s$/, "") : plan.usersUnit);
+  const commitUsers = (v) => {
+    const n = clampUsers(v, plan.quantity);
+    setUsers(n);
+    setUsersText(String(n));
+  };
 
   if (step === "done") {
     return (
@@ -145,7 +181,9 @@ export default function CheckoutPage() {
             {product.description && <p className="text-sm text-gray-500 mt-1">{product.description}</p>}
           </div>
           <ul className="space-y-1.5 text-sm text-gray-700">
-            <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />{plan.users} user{plan.users === 1 ? "" : "s"} included</li>
+            <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+              {plan.quantity ? `${inr(plan.unitPrice)} per ${unitWord(1)} per ${plan.priceUnit === "per_user_per_day" ? "day" : "month"}` : `${plan.users} ${unitWord(plan.users)} included`}
+            </li>
             {plan.features.map((f) => (
               <li key={f.key} className="flex gap-2"><Check className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />{f.label}</li>
             ))}
@@ -168,10 +206,37 @@ export default function CheckoutPage() {
                     className={`rounded-lg border px-2 py-2 text-sm text-left transition ${cycle === c ? "border-sky-500 bg-sky-50 ring-1 ring-sky-400" : "hover:bg-gray-50"}`}
                   >
                     <span className="font-medium text-gray-900 block">{plan.fixedDays ? `${plan.fixedDays} days` : CYCLE_LABEL[c]}</span>
-                    <span className="text-xs text-gray-500">{inr(plan.cycles[c].perMonth)}/mo{plan.cycles[c].discountPct ? ` · save ${plan.cycles[c].discountPct}%` : ""}</span>
+                    <span className="text-xs text-gray-500">{inr((qty ? quoteFor(plan, c, qty, gstRate) : plan.cycles[c]).perMonth)}/mo{plan.cycles[c].discountPct ? ` · save ${plan.cycles[c].discountPct}%` : ""}</span>
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {plan.quantity && (
+            <div>
+              <label htmlFor="qty" className="text-sm font-medium text-gray-700 mb-2 block">How many {quantityNoun(plan.usersLabel)}?</label>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" className="h-10 w-10 p-0 text-lg" aria-label="Fewer" disabled={users <= plan.quantity.min} onClick={() => commitUsers(users - 1)}>−</Button>
+                <Input
+                  id="qty"
+                  type="number"
+                  inputMode="numeric"
+                  min={plan.quantity.min}
+                  max={plan.quantity.max}
+                  value={usersText}
+                  onChange={(e) => {
+                    setUsersText(e.target.value);
+                    const n = Number(e.target.value);
+                    if (Number.isInteger(n) && n >= plan.quantity.min && n <= plan.quantity.max) setUsers(n);
+                  }}
+                  onBlur={(e) => commitUsers(e.target.value)}
+                  className="w-24 h-10 text-center text-base"
+                />
+                <Button type="button" variant="outline" className="h-10 w-10 p-0 text-lg" aria-label="More" disabled={users >= plan.quantity.max} onClick={() => commitUsers(users + 1)}>+</Button>
+                <span className="text-sm text-gray-500">{unitWord(users)}</span>
+              </div>
+              <p className="text-xs text-gray-500 mt-1">One license covers them all. You can add more later.</p>
             </div>
           )}
 
@@ -184,7 +249,7 @@ export default function CheckoutPage() {
             ) : (
               <>
                 {q.discountPct > 0 && <div className="flex justify-between text-gray-500"><span>Before {q.discountPct}% discount</span><span className="line-through">{inr(q.beforeDiscount)}</span></div>}
-                <div className="flex justify-between"><span className="text-gray-600">{plan.name}, {plan.fixedDays ? `${plan.fixedDays} days` : `1 ${CYCLE_NOUN[cycle]}`}</span><span>{inr(q.subtotal)}</span></div>
+                <div className="flex justify-between"><span className="text-gray-600">{plan.name}{qty ? ` × ${qty} ${unitWord(qty)}` : ""}, {plan.fixedDays ? `${plan.fixedDays} days` : `1 ${CYCLE_NOUN[cycle]}`}</span><span>{inr(q.subtotal)}</span></div>
                 <div className="flex justify-between"><span className="text-gray-600">GST {gstRate}%</span><span>{inr(q.gst)}</span></div>
                 <div className="flex justify-between border-t pt-1 font-semibold text-gray-900"><span>Total</span><span>{inr(q.total)}</span></div>
               </>
