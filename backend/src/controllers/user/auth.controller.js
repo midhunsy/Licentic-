@@ -86,11 +86,14 @@ export const verifyMfaLogin = catchAsync(async (req, res, next) => {
   }
   if (decoded.typ !== "mfa") return next(new ApiError(401, "Invalid sign-in attempt"));
 
-  const user = await withoutTenantScope(() => User.findById(decoded.userid).select("+mfaSecret"));
+  const user = await loadAuthenticators(decoded.userid);
   if (!user || user.isDeleted || !user.mfaEnabled) return next(new ApiError(401, "Invalid sign-in attempt"));
 
-  const byApp = verifyTotp(user.mfaSecret, code);
+  // Any of the account's authenticators, else a recovery code
+  const device = matchDevice(user, code);
+  const byApp = !!device;
   const byBackup = !byApp && (await useBackupCode(user._id, code));
+  if (device) await touchDevice(user._id, device._id);
   if (!byApp && !byBackup) {
     await recordAudit({ action: "auth.mfa_failed", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: null, actorRole: "anonymous", req, outcome: "failed", meta: { reason: "Wrong authentication code" } });
     return next(new ApiError(401, "Invalid authentication code"));
@@ -101,8 +104,8 @@ export const verifyMfaLogin = catchAsync(async (req, res, next) => {
   if (byBackup) {
     await recordAudit({ action: "auth.mfa_backup_used", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: user._id, actorRole: user.role, req, meta: { backupCodesLeft: left } });
   }
-  await recordAudit({ action: "auth.login", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: user._id, actorRole: user.role, req, meta: { mfa: byBackup ? "backup_code" : true } });
-  sendResponse(res, 200, byBackup ? `Signed in with a backup code (${left} left)` : "Login successful", {
+  await recordAudit({ action: "auth.login", entityType: "user", entityId: user._id, tenantId: user.tenantId, actorId: user._id, actorRole: user.role, req, meta: { mfa: byBackup ? "recovery_code" : device.name || true } });
+  sendResponse(res, 200, byBackup ? `Signed in with a recovery code (${left} left)` : "Login successful", {
     user: toPublicUser(user),
     token: session.token,
     ...(byBackup ? { backupCodesLeft: left } : {}),
@@ -172,7 +175,7 @@ export const changePassword = catchAsync(async (req, res, next) => {
 
 // ---------------------------------------------------------------- TWO-FACTOR (TOTP)
 
-// Backup codes: 10 one-time codes like "4f2a9-c81e0", shown once; only salted hashes are stored
+// Recovery (backup) codes: 10 one-time codes like "4f2a9-c81e0", shown once; only salted hashes are stored
 const BACKUP_CODE_COUNT = 10;
 const normalizeBackupCode = (code) => String(code || "").toLowerCase().replace(/[^0-9a-f]/g, "");
 const hashBackupCode = (userId, code) => crypto.createHash("sha256").update(`${userId}:${normalizeBackupCode(code)}`).digest("hex");
@@ -201,66 +204,196 @@ const backupCodesLeft = async (userId) => {
   return { remaining: codes.filter((c) => !c.usedAt).length, total: codes.length, generatedAt: u?.mfaBackupCodesAt || null };
 };
 
-// Step 1: generate a secret for the authenticator app (not active until confirmed)
-export const setupMfa = catchAsync(async (req, res) => {
-  const user = await User.findById(req.user.userid);
+// ---- Authenticator apps: up to MAX_AUTHENTICATORS per account; any one of them gives the code
+
+export const MAX_AUTHENTICATORS = 5;
+const deviceName = (name, fallback) => {
+  const clean = typeof name === "string" ? name.trim().replace(/\s+/g, " ").slice(0, 40) : "";
+  return clean || fallback;
+};
+const presentDevice = (d) => ({ id: d._id, name: d.name, createdAt: d.createdAt, lastUsedAt: d.lastUsedAt || null });
+const passwordMatches = async (user, password) =>
+  typeof user.password === "string" && typeof password === "string" && password.length > 0 && (await bcrypt.compare(password, user.password));
+
+/**
+ * The account with its authenticators. Accounts set up before several were allowed keep one
+ * secret in mfaSecret: the first time, it becomes the authenticator "Authenticator app".
+ */
+const loadAuthenticators = async (userId) => {
+  const find = () =>
+    withoutTenantScope(() => User.findById(userId).select("+password +mfaSecret +mfaDevices +mfaPendingSecret +mfaPendingName"));
+  const user = await find();
+  if (user?.mfaSecret && !user.mfaDevices?.length) {
+    await withoutTenantScope(() =>
+      User.updateOne(
+        { _id: user._id },
+        { $set: { mfaDevices: [{ name: "Authenticator app", secret: user.mfaSecret, createdAt: user.mfaBackupCodesAt || new Date() }], mfaSecret: null } }
+      )
+    );
+    return find();
+  }
+  return user;
+};
+const matchDevice = (user, code) => (user?.mfaDevices || []).find((d) => verifyTotp(d.secret, code)) || null;
+const touchDevice = (userId, deviceId) =>
+  withoutTenantScope(() => User.updateOne({ _id: userId, "mfaDevices._id": deviceId }, { $set: { "mfaDevices.$.lastUsedAt": new Date() } })).catch(() => {});
+
+const turnOffMfa = (userId) =>
+  User.updateOne(
+    { _id: userId },
+    { $set: { mfaEnabled: false, mfaSecret: null, mfaDevices: [], mfaPendingSecret: null, mfaPendingName: null, mfaBackupCodes: [], mfaBackupCodesAt: null } }
+  );
+
+// Step 1: a secret for a new authenticator app, not active until confirmed { name? }
+export const setupMfa = catchAsync(async (req, res, next) => {
+  const user = await loadAuthenticators(req.user.userid);
+  const count = user.mfaDevices?.length || 0;
+  if (user.mfaEnabled && count >= MAX_AUTHENTICATORS) {
+    return next(new ApiError(400, `You can have up to ${MAX_AUTHENTICATORS} authenticators. Remove one first.`));
+  }
   const secret = generateTotpSecret();
-  await User.updateOne({ _id: user._id }, { $set: { mfaPendingSecret: secret } });
+  const name = deviceName(req.body?.name, user.mfaEnabled ? `Authenticator ${count + 1}` : "Authenticator app");
+  await User.updateOne({ _id: user._id }, { $set: { mfaPendingSecret: secret, mfaPendingName: name } });
 
   sendResponse(res, 200, "Scan the QR code or enter the key in your authenticator app, then confirm a code", {
     secret,
+    name,
     otpauthUrl: otpauthUrl({ secret, account: user.email }),
   });
 });
 
-// Step 2: confirm a code from the app; two-factor becomes required from the next login
+// Step 2: confirm a code from the new app { code, name?, password (when adding another one) }.
+// The first one turns two-factor on and makes the recovery codes; later ones join the list.
 export const enableMfa = catchAsync(async (req, res, next) => {
-  const user = await User.findById(req.user.userid).select("+mfaPendingSecret");
+  const user = await loadAuthenticators(req.user.userid);
   if (!user?.mfaPendingSecret) return next(new ApiError(400, "Start two-factor setup first"));
-  if (!verifyTotp(user.mfaPendingSecret, req.body.code)) {
+  const adding = user.mfaEnabled;
+  // Adding another authenticator needs the password, so a borrowed session can't add its own
+  if (adding && !(await passwordMatches(user, req.body?.password))) {
+    return next(new ApiError(401, "Enter your password to add another authenticator"));
+  }
+  if (adding && (user.mfaDevices?.length || 0) >= MAX_AUTHENTICATORS) {
+    return next(new ApiError(400, `You can have up to ${MAX_AUTHENTICATORS} authenticators. Remove one first.`));
+  }
+  if (!verifyTotp(user.mfaPendingSecret, req.body?.code)) {
     return next(new ApiError(400, "That code didn't match. Check the time on your phone and try again."));
+  }
+  const name = deviceName(req.body?.name, user.mfaPendingName || "Authenticator app");
+  if ((user.mfaDevices || []).some((d) => d.name.toLowerCase() === name.toLowerCase())) {
+    return next(new ApiError(409, `You already have an authenticator called "${name}". Choose another name.`));
+  }
+  const device = { _id: new mongoose.Types.ObjectId(), name, secret: user.mfaPendingSecret, createdAt: new Date(), lastUsedAt: null };
+
+  if (adding) {
+    await User.updateOne({ _id: user._id }, { $push: { mfaDevices: device }, $set: { mfaPendingSecret: null, mfaPendingName: null } });
+    await recordAudit({ action: "auth.mfa_device_add", entityType: "user", entityId: user._id, req, meta: { device: name } });
+    return sendResponse(res, 200, `"${name}" added. Any of your authenticators can now give the code.`, { device: presentDevice(device) });
   }
 
   const backup = newBackupCodes(user._id);
   await User.updateOne(
     { _id: user._id },
-    { $set: { mfaEnabled: true, mfaSecret: user.mfaPendingSecret, mfaPendingSecret: null, mfaBackupCodes: backup.stored, mfaBackupCodesAt: new Date() } }
+    {
+      $set: {
+        mfaEnabled: true,
+        mfaDevices: [device],
+        mfaSecret: null,
+        mfaPendingSecret: null,
+        mfaPendingName: null,
+        mfaBackupCodes: backup.stored,
+        mfaBackupCodesAt: new Date(),
+      },
+    }
   );
-  await recordAudit({ action: "auth.mfa_enable", entityType: "user", entityId: user._id, req });
-  sendResponse(res, 200, "Two-factor authentication is on. Save your backup codes: they're shown only once.", { backupCodes: backup.codes });
+  await recordAudit({ action: "auth.mfa_enable", entityType: "user", entityId: user._id, req, meta: { device: name } });
+  sendResponse(res, 200, "Two-factor authentication is on. Save your recovery codes: they're shown only once.", {
+    backupCodes: backup.codes,
+    device: presentDevice(device),
+  });
 });
 
-// Turning it off needs the password and a current code
+// GET /mfa/devices — the authenticators (never their secrets) and how many recovery codes are left
+export const listMfaDevices = catchAsync(async (req, res) => {
+  const user = await loadAuthenticators(req.user.userid);
+  sendResponse(res, 200, "Authenticators", {
+    enabled: !!user?.mfaEnabled,
+    max: MAX_AUTHENTICATORS,
+    devices: (user?.mfaDevices || []).map(presentDevice),
+    recoveryCodes: await backupCodesLeft(req.user.userid),
+  });
+});
+
+// PATCH /mfa/devices/:id { name }
+export const renameMfaDevice = catchAsync(async (req, res, next) => {
+  const user = await loadAuthenticators(req.user.userid);
+  const device = (user?.mfaDevices || []).find((d) => String(d._id) === String(req.params.id));
+  if (!device) return next(new ApiError(404, "Authenticator not found"));
+  const name = deviceName(req.body?.name, "");
+  if (!name) return next(new ApiError(400, "Give the authenticator a name"));
+  if (user.mfaDevices.some((d) => String(d._id) !== String(device._id) && d.name.toLowerCase() === name.toLowerCase())) {
+    return next(new ApiError(409, `You already have an authenticator called "${name}"`));
+  }
+  await User.updateOne({ _id: user._id, "mfaDevices._id": device._id }, { $set: { "mfaDevices.$.name": name } });
+  sendResponse(res, 200, "Authenticator renamed", { device: presentDevice({ ...device.toObject(), name }) });
+});
+
+// POST /mfa/devices/:id/remove { password, code? } — removing the last one also needs a code (from
+// it, or a recovery code) and turns two-factor off
+export const removeMfaDevice = catchAsync(async (req, res, next) => {
+  const user = await loadAuthenticators(req.user.userid);
+  const device = (user?.mfaDevices || []).find((d) => String(d._id) === String(req.params.id));
+  if (!device) return next(new ApiError(404, "Authenticator not found"));
+  if (!(await passwordMatches(user, req.body?.password))) return next(new ApiError(401, "Password is incorrect"));
+
+  if (user.mfaDevices.length === 1) {
+    const code = req.body?.code;
+    if (!(matchDevice(user, code) || (await useBackupCode(user._id, code)))) {
+      return next(new ApiError(401, "This is your last authenticator: enter a code from it, or a recovery code, to turn two-factor off"));
+    }
+    await turnOffMfa(user._id);
+    await recordAudit({ action: "auth.mfa_disable", entityType: "user", entityId: user._id, req, meta: { device: device.name } });
+    return sendResponse(res, 200, "Authenticator removed. Two-factor authentication is off.", { enabled: false });
+  }
+  await User.updateOne({ _id: user._id }, { $pull: { mfaDevices: { _id: device._id } } });
+  await recordAudit({ action: "auth.mfa_device_remove", entityType: "user", entityId: user._id, req, meta: { device: device.name } });
+  sendResponse(res, 200, `"${device.name}" removed`, { enabled: true });
+});
+
+// Turning it off needs the password and a code from any authenticator (or a recovery code)
 export const disableMfa = catchAsync(async (req, res, next) => {
   const { password, code } = req.body;
-  const user = await User.findById(req.user.userid).select("+mfaSecret");
+  const user = await loadAuthenticators(req.user.userid);
   if (!user?.mfaEnabled) return next(new ApiError(400, "Two-factor authentication is not on"));
 
-  const passwordOk = typeof user.password === "string" && (await bcrypt.compare(String(password || ""), user.password));
-  // A backup code works too, for someone who lost the phone with the authenticator app
-  if (!passwordOk || !(verifyTotp(user.mfaSecret, code) || (await useBackupCode(user._id, code)))) {
+  // A recovery code works too, for someone who lost the phone with the authenticator app
+  if (!(await passwordMatches(user, password)) || !(matchDevice(user, code) || (await useBackupCode(user._id, code)))) {
     return next(new ApiError(401, "Password or code is incorrect"));
   }
 
-  await User.updateOne({ _id: user._id }, { $set: { mfaEnabled: false, mfaSecret: null, mfaPendingSecret: null, mfaBackupCodes: [], mfaBackupCodesAt: null } });
+  await turnOffMfa(user._id);
   await recordAudit({ action: "auth.mfa_disable", entityType: "user", entityId: user._id, req });
   sendResponse(res, 200, "Two-factor authentication is off");
 });
 
-// GET /mfa/backup-codes — how many backup codes are left (never the codes themselves)
+// GET /mfa/backup-codes — how many recovery codes are left (never the codes themselves)
 export const backupCodesStatus = catchAsync(async (req, res) => {
-  sendResponse(res, 200, "Backup codes", await backupCodesLeft(req.user.userid));
+  sendResponse(res, 200, "Recovery codes", await backupCodesLeft(req.user.userid));
 });
 
-// POST /mfa/backup-codes { code } — a new set of backup codes (the old ones stop working)
+// POST /mfa/backup-codes { code } or { password } — a new set of recovery codes; the old ones stop
+// working. The password is enough too, for someone who signed in with a recovery code after
+// losing their phone.
 export const regenerateBackupCodes = catchAsync(async (req, res, next) => {
-  const user = await User.findById(req.user.userid).select("+mfaSecret");
+  const user = await loadAuthenticators(req.user.userid);
   if (!user?.mfaEnabled) return next(new ApiError(400, "Turn on two-factor authentication first"));
-  if (!verifyTotp(user.mfaSecret, req.body?.code)) return next(new ApiError(401, "Enter a current code from your authenticator app"));
+  const byCode = req.body?.code && matchDevice(user, req.body.code);
+  if (!byCode && !(await passwordMatches(user, req.body?.password))) {
+    return next(new ApiError(401, "Enter a current code from one of your authenticators, or your password"));
+  }
   const backup = newBackupCodes(user._id);
   await User.updateOne({ _id: user._id }, { $set: { mfaBackupCodes: backup.stored, mfaBackupCodesAt: new Date() } });
   await recordAudit({ action: "auth.mfa_backup_regenerate", entityType: "user", entityId: user._id, req });
-  sendResponse(res, 200, "New backup codes. The old ones no longer work.", { backupCodes: backup.codes });
+  sendResponse(res, 200, "New recovery codes. The old ones no longer work.", { backupCodes: backup.codes });
 });
 
 // Controller to request password reset (email-based)

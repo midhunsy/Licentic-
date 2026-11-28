@@ -205,6 +205,20 @@ const userSchema = new mongoose.Schema(
       default: null,
       select: false,
     },
+    mfaPendingName: { type: String, default: null, select: false },
+    // Authenticator apps that may give the code (up to 5): any one of them signs in
+    mfaDevices: {
+      type: [
+        {
+          name: { type: String, trim: true, maxlength: 40 },
+          secret: String,
+          createdAt: { type: Date, default: Date.now },
+          lastUsedAt: { type: Date, default: null },
+        },
+      ],
+      default: undefined,
+      select: false,
+    },
     // One-time codes for signing in without the authenticator app (only hashes are kept)
     mfaBackupCodes: {
       type: [{ _id: false, hash: String, usedAt: { type: Date, default: null } }],
@@ -236,6 +250,8 @@ const userSchema = new mongoose.Schema(
         delete ret.resetPasswordExpires;
         delete ret.mfaSecret;
         delete ret.mfaPendingSecret;
+        delete ret.mfaPendingName;
+        delete ret.mfaDevices;
         delete ret.mfaBackupCodes;
         if (ret.invite) delete ret.invite.tokenHash;
         delete ret.tokenVersion;

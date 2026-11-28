@@ -40,6 +40,7 @@ import CreateCustomerForLicense from "./CreateCustomerForLicense";
 import SearchSelect from "../ui/search-select";
 import { useLicenseRefresh } from "@/context/LicenseContext";
 import { useProductFilter } from "@/context/ProductFilterContext";
+import { useAuth } from "@/context/AuthContext";
 import ActiveProductFilter from "../dashboard/ActiveProductFilter";
 import { T } from "./theme";
 import { Card3D } from "./kit";
@@ -71,6 +72,9 @@ function LicenseAllocation() {
   const [searchQuery, setSearchQuery] = useState("");
   const [showCreateCustomer, setShowCreateCustomer] = useState(false);
   const { triggerLicenseRefresh, refreshKey } = useLicenseRefresh();
+  const { user } = useAuth();
+  // The organization may give any length (a 7-day trial, until a date); partners give the plan's periods
+  const canChooseLength = ["company", "admin", "staff"].includes(user?.role);
 
   const [formData, setFormData] = useState({
     licenseId: "",
@@ -154,6 +158,8 @@ function LicenseAllocation() {
   const selectedUser = users.find((u) => u._id === formData.recipientId);
 
   const getBillingPeriodOptions = () => {
+    const fixedDays = selectedLicense?.licenseTypeId?.fixedDays;
+    if (fixedDays) return [{ value: "monthly", label: "Plan length", days: fixedDays }];
     if (!selectedLicense?.licenseTypeId?.validityConfig) {
       return [
         { value: "monthly", label: "Monthly", days: 30 },
@@ -186,6 +192,30 @@ function LicenseAllocation() {
   const selectedBillingPeriod = billingPeriodOptions.find(
     (opt) => opt.value === formData.billingPeriod
   );
+
+  // The length this allocation gets: the plan's, a number of days, or until a date (end of that day)
+  const durationMode = canChooseLength ? formData.durationMode || "plan" : "plan";
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const untilEnd = formData.untilDate ? new Date(`${formData.untilDate}T23:59:59`) : null;
+  const effectiveDays =
+    durationMode === "days"
+      ? Number(formData.customDays)
+      : durationMode === "until"
+        ? untilEnd && untilEnd > new Date() ? Math.ceil((untilEnd - new Date()) / DAY_MS) : 0
+        : selectedBillingPeriod?.days;
+  const durationValid =
+    durationMode === "days"
+      ? Number.isInteger(effectiveDays) && effectiveDays >= 1 && effectiveDays <= 3650
+      : durationMode === "until"
+        ? effectiveDays >= 1 && effectiveDays <= 3650
+        : !!formData.billingPeriod;
+  const endsOn = effectiveDays ? new Date(Date.now() + effectiveDays * DAY_MS) : null;
+  const durationLabel =
+    durationMode === "days"
+      ? `${effectiveDays || "?"} days (custom)`
+      : durationMode === "until"
+        ? `Until ${untilEnd ? untilEnd.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "?"}`
+        : `${selectedBillingPeriod?.label} (${selectedBillingPeriod?.days} days)`;
 
   const handleNext = () => {
     if (step < 3) setStep(step + 1);
@@ -223,8 +253,8 @@ function LicenseAllocation() {
       return;
     }
 
-    if (!formData.billingPeriod) {
-      toast.error("Please select a billing period");
+    if (!durationValid) {
+      toast.error(durationMode === "plan" ? "Please select a billing period" : "Enter a length from 1 to 3650 days, or a future date");
       return;
     }
 
@@ -241,6 +271,8 @@ function LicenseAllocation() {
         newOwnerId: formData.recipientId,
         units: quantity,
         billingPeriod: formData.billingPeriod,
+        ...(durationMode === "days" ? { durationDays: Number(formData.customDays) } : {}),
+        ...(durationMode === "until" ? { endDate: formData.untilDate } : {}),
       };
 
       await API.post("/api/license/allocate", payload);
@@ -605,19 +637,68 @@ function LicenseAllocation() {
                           <Calendar className="w-4 h-4" style={{ color: T.navy }} />
                           Subscription Duration *
                         </Label>
-                        <SearchSelect
-                          aria-label="Duration"
-                          value={formData.billingPeriod}
-                          onChange={(value) => setFormData({ ...formData, billingPeriod: value })}
-                          options={billingPeriodOptions.map((option) => ({ value: option.value, label: option.label, badge: `${option.days} days` }))}
-                          placeholder="Select duration"
-                          searchPlaceholder="Search…"
-                          triggerClassName="h-12 rounded-xl"
-                          className="max-w-md"
-                        />
+                        {canChooseLength && (
+                          <div className="inline-flex flex-wrap rounded-xl p-1" style={{ background: T.offWhite, border: `1px solid ${T.border}` }} role="radiogroup" aria-label="How long">
+                            {[
+                              ["plan", "Plan's period"],
+                              ["days", "Number of days"],
+                              ["until", "Until a date"],
+                            ].map(([mode, label]) => (
+                              <button
+                                key={mode}
+                                type="button"
+                                role="radio"
+                                aria-checked={durationMode === mode}
+                                onClick={() => setFormData({ ...formData, durationMode: mode })}
+                                className="rounded-lg px-3 py-1.5 text-sm font-semibold transition"
+                                style={durationMode === mode ? { background: T.white, color: T.navy, boxShadow: "0 1px 3px rgba(0,0,0,.12)" } : { color: T.textMid }}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {durationMode === "plan" && (
+                          <SearchSelect
+                            aria-label="Duration"
+                            value={formData.billingPeriod}
+                            onChange={(value) => setFormData({ ...formData, billingPeriod: value })}
+                            options={billingPeriodOptions.map((option) => ({ value: option.value, label: option.label, badge: `${option.days} days` }))}
+                            placeholder="Select duration"
+                            searchPlaceholder="Search…"
+                            triggerClassName="h-12 rounded-xl"
+                            className="max-w-md"
+                          />
+                        )}
+                        {durationMode === "days" && (
+                          <Input
+                            aria-label="Number of days"
+                            type="number"
+                            min="1"
+                            max="3650"
+                            value={formData.customDays || ""}
+                            onChange={(e) => setFormData({ ...formData, customDays: e.target.value })}
+                            placeholder="e.g. 7 for a trial"
+                            className="h-12 border-2 rounded-xl max-w-[12rem]"
+                            style={{ borderColor: T.border }}
+                          />
+                        )}
+                        {durationMode === "until" && (
+                          <Input
+                            aria-label="Valid until"
+                            type="date"
+                            min={new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}
+                            value={formData.untilDate || ""}
+                            onChange={(e) => setFormData({ ...formData, untilDate: e.target.value })}
+                            className="h-12 border-2 rounded-xl max-w-[14rem]"
+                            style={{ borderColor: T.border }}
+                          />
+                        )}
                         <p className="text-sm text-gray-600 flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4" style={{ color: T.green }} />
-                          The license will be valid for {selectedBillingPeriod?.days} days
+                          <CheckCircle2 className="w-4 h-4" style={{ color: durationValid ? T.green : T.textLight }} />
+                          {durationValid
+                            ? `The license will be valid for ${effectiveDays} day${effectiveDays === 1 ? "" : "s"}, until ${(durationMode === "until" ? untilEnd : endsOn).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`
+                            : durationMode === "plan" ? "Choose a period" : "Enter 1 to 3650 days, or a date in the future"}
                         </p>
                       </div>
                     </div>
@@ -630,7 +711,7 @@ function LicenseAllocation() {
                         (!globalProduct && !selectedProduct) ||
                         !formData.licenseId ||
                         !formData.quantity ||
-                        !formData.billingPeriod
+                        !durationValid
                       }
                       className="px-8 py-3 rounded-xl font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                       style={{
@@ -812,7 +893,7 @@ function LicenseAllocation() {
                           { label: "Product", value: selectedProduct },
                           { label: "License Type", value: selectedLicense?.licenseTypeId?.name },
                           { label: "Quantity", value: `${formData.quantity} licenses`, icon: Award },
-                          { label: "Duration", value: `${selectedBillingPeriod?.label} (${selectedBillingPeriod?.days} days)`, icon: Calendar }
+                          { label: "Duration", value: durationLabel, icon: Calendar }
                         ].map((item, idx) => (
                           <div key={idx} className="p-4 rounded-xl border" style={{ borderColor: T.border, background: T.offWhite }}>
                             <p className="text-xs text-gray-500 mb-1">{item.label}</p>

@@ -81,6 +81,8 @@ export default function LicenseTypePage() {
     price: { amount: "", currency: "INR", billingPeriod: "monthly", priceUnit: "per_user_per_month" },
     features: {},
     validityDays: 30,
+    lengthMode: "periods", // "periods": days per billing period; "fixed": one length (e.g. a trial)
+    fixedDays: "",
     productId: "",
     validityConfig: {
       monthly: 30,
@@ -151,6 +153,8 @@ export default function LicenseTypePage() {
     price: { amount: "", currency: "INR", billingPeriod: "monthly", priceUnit: "per_user_per_month" },
     features: {},
     validityDays: 30,
+    lengthMode: "periods", // "periods": days per billing period; "fixed": one length (e.g. a trial)
+    fixedDays: "",
     productId: selectedProduct?._id || "",
     validityConfig: {
       monthly: 30,
@@ -203,6 +207,8 @@ export default function LicenseTypePage() {
         )
       : {},
     validityDays: licenseType.validityDays,
+    lengthMode: licenseType.fixedDays ? "fixed" : "periods",
+    fixedDays: licenseType.fixedDays || "",
     productId: licenseType.productId?._id || licenseType.productId,
     validityConfig,
     discountConfig,   // ✅ now correctly inside setFormData
@@ -236,7 +242,18 @@ export default function LicenseTypePage() {
     const validityConfig = {};
     let hasError = false;
 
+    const fixed = formData.lengthMode === "fixed";
+    const fixedDays = Number(formData.fixedDays);
+    if (fixed && (!Number.isInteger(fixedDays) || fixedDays < 1 || fixedDays > 3650)) {
+      toast.error("Enter the plan's length: a whole number of days from 1 to 3650");
+      return;
+    }
+
     ["monthly", "quarterly", "half-yearly", "yearly"].forEach((period) => {
+      if (fixed) {
+        validityConfig[period] = Number(formData.validityConfig[period]) || fixedDays;
+        return;
+      }
       const days = Number(formData.validityConfig[period]);
 
       if (!days || days <= 0) {
@@ -258,8 +275,9 @@ export default function LicenseTypePage() {
         billingPeriod: formData.price.billingPeriod,
       },
       features: formData.features,
-      validityDays: Number(formData.validityConfig.monthly),
+      validityDays: fixed ? fixedDays : Number(formData.validityConfig.monthly),
       validityConfig,
+      fixedDays: fixed ? fixedDays : null,
       productId: formData.productId,
 
       discountConfig: formData.discountConfig,
@@ -570,7 +588,17 @@ const cancelPropagate = async () => {
                 </div>
 
                 {/* Validity Durations Display */}
-                {lt.validityConfig ? (
+                {lt.fixedDays ? (
+                  <div className="flex justify-between p-3 rounded-xl mt-3" style={{ background: T.skyBg, border: `1px solid ${T.border}` }}>
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: T.white }}>
+                        <Calendar className="w-4 h-4" style={{ color: T.blue }} />
+                      </div>
+                      <span className="font-semibold text-sm" style={{ color: T.textMid }}>Fixed length</span>
+                    </div>
+                    <span className="text-lg font-bold" style={{ color: T.blue }}>{lt.fixedDays} day{lt.fixedDays === 1 ? "" : "s"}</span>
+                  </div>
+                ) : lt.validityConfig ? (
                   <div className="pt-3 mt-3" style={{ borderTop: `1px solid ${T.border}` }}>
                     <div className="text-sm font-bold mb-3 flex items-center gap-2" style={{ color: T.textDark }}>
                       <Clock className="w-4 h-4" style={{ color: T.blue }} />
@@ -819,6 +847,46 @@ const cancelPropagate = async () => {
                 <Clock className="w-4 h-4" />
                 Validity Duration Configuration *
               </Label>
+              <div className="mb-3 inline-flex rounded-xl p-1" style={{ background: T.offWhite, border: `1px solid ${T.border}` }} role="radiogroup" aria-label="How long the plan lasts">
+                {[
+                  ["periods", "Per billing period"],
+                  ["fixed", "Fixed length (e.g. a trial)"],
+                ].map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={formData.lengthMode === mode}
+                    onClick={() => setFormData({ ...formData, lengthMode: mode })}
+                    className="rounded-lg px-3 py-1.5 text-sm font-semibold transition"
+                    style={formData.lengthMode === mode ? { background: T.white, color: T.navy, boxShadow: "0 1px 3px rgba(0,0,0,.12)" } : { color: T.textMid }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {formData.lengthMode === "fixed" ? (
+                <div className="rounded-xl p-3" style={{ border: `2px solid ${T.border}`, background: T.offWhite }}>
+                  <Label htmlFor="plan-fixed-days" className="text-sm font-medium mb-2 flex items-center gap-2" style={{ color: T.navy }}>
+                    <Calendar className="w-3 h-3" /> Length in days
+                  </Label>
+                  <Input
+                    id="plan-fixed-days"
+                    type="number"
+                    min="1"
+                    max="3650"
+                    value={formData.fixedDays}
+                    onChange={(e) => setFormData({ ...formData, fixedDays: e.target.value })}
+                    placeholder="e.g. 7"
+                    className="rounded-xl max-w-[10rem]"
+                    style={{ border: `2px solid ${T.border}` }}
+                  />
+                  <p className="text-xs mt-2" style={{ color: T.textLight }}>
+                    Every license of this plan lasts exactly this long, however it's given: allocated, from the checkout page or bought through an app. The checkout offers this one length.
+                  </p>
+                </div>
+              ) : (
+              <>
               <p className="text-xs mb-3" style={{ color: T.textLight }}>
                 Set how long licenses are valid for each subscription duration
               </p>
@@ -858,6 +926,8 @@ const cancelPropagate = async () => {
                   </div>
                 ))}
               </div>
+              </>
+              )}
             </div>
 
             {/* Billing Cycle Discounts */}

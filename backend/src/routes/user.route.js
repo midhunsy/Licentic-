@@ -35,6 +35,9 @@ import {
   disableMfa,
   backupCodesStatus,
   regenerateBackupCodes,
+  listMfaDevices,
+  renameMfaDevice,
+  removeMfaDevice,
   getInvite,
   acceptInvite,
   resendInvite,
@@ -61,6 +64,10 @@ router.post("/mfa/enable", protect, enableMfa);
 router.post("/mfa/disable", protect, disableMfa);
 router.get("/mfa/backup-codes", protect, backupCodesStatus);
 router.post("/mfa/backup-codes", protect, regenerateBackupCodes);
+// Several authenticator apps per account
+router.get("/mfa/devices", protect, listMfaDevices);
+router.patch("/mfa/devices/:id", protect, renameMfaDevice);
+router.post("/mfa/devices/:id/remove", protect, removeMfaDevice);
 // Dashboard personalization (any signed-in user, incl. staff for themselves)
 router.get("/me/preferences", protect, getPreferences);
 router.put("/me/preferences", protect, updatePreferences);

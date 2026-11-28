@@ -369,7 +369,7 @@ export const getLicenseofOwn = catchAsync(async (req, res, next) => {
       status: { $ne: "revoked" } 
     })
     .populate("productId", "name")
-    .populate("licenseTypeId", "name validityConfig validityDays")
+    .populate("licenseTypeId", "name validityConfig validityDays fixedDays price")
     .lean().sort({ createdAt: -1 });
 
   sendResponse(res, 200, "Licenses fetched", { licenses });

@@ -68,7 +68,8 @@ const MODULE_ROUTES = [
 // The staff member's own account, under /api/user and /api/auth
 const SELF_SERVICE = [
   /^\/(me|logout|logout-all|change-password|update\/me|me\/data-export|me\/preferences|me\/background)$/,
-  /^\/mfa\/(setup|enable|disable|backup-codes)$/,
+  /^\/mfa\/(setup|enable|disable|backup-codes|devices)$/,
+  /^\/mfa\/devices\/[0-9a-f]{24}(\/remove)?$/,
 ];
 
 // Reads every staff member needs whatever their modules (the dashboard's product and plan filters)

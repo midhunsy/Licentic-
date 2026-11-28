@@ -369,6 +369,26 @@ from a CSV or Excel (.xlsx) file instead of one by one.
   account per email, partner privacy, the caller's own pools (the one with the most units left),
   customers get exactly 1 unit, and a customer with an active license for the product is refused. A bad row
   changes nothing and never stops the others. The import is recorded in the activity log.
+- **Any length (trials):** nothing is fixed to 30/90/180/365 days. A plan can have a **fixed
+  length** (License Types → edit → Fixed length, e.g. 7 for a trial): every license of it lasts
+  exactly that, however it is given (allocated, checkout page, app purchase, free sign-up), and the
+  checkout offers that one length. When allocating, the organization can also choose **Number of
+  days** or **Until a date** for any plan (API: `durationDays` or `endDate` on
+  `POST /api/license/allocate`; bulk import: `days` or `end_date` columns). Partners give the
+  plan's periods. A pool's own end date does not shorten the licenses it gives out.
+- **Feedback images (MinIO/S3):** products send the object keys of screenshots with
+  `POST /api/v1/feedback` (`images`, up to 5). Each organization enters its storage on
+  **Feedback → Image storage** (endpoint, bucket, access key, secret key; Test checks it). For the
+  main organization the server's `MINIO_ENDPOINT`, `MINIO_BUCKET`, `MINIO_ACCESS_KEY`,
+  `MINIO_SECRET_KEY` (and `MINIO_REGION`, `MINIO_BUCKETS`) work without that. Use a key that can
+  only read the bucket. Other organizations' storage must be on a public address
+  (`FEEDBACK_STORAGE_ALLOW_PRIVATE=true` lifts that). Images pass through Licentic to signed-in
+  staff only; nothing is copied.
+- **Two-factor:** every user can add up to 5 authenticator apps (Security page); any one gives the
+  code. Adding another needs the password; removing the last one turns two-factor off. Recovery
+  codes (10, one-time) are made when two-factor is turned on and can be renewed with an app code or
+  the password. A user who lost every authenticator signs in with a recovery code, then adds a new
+  authenticator.
 - **One active license per customer per product:** giving a customer a plan they already have
   active, or any other plan of that product, is refused with "This user already has an active
   license under the <plan> plan." Nothing is created, queued or upgraded; a new license can be given

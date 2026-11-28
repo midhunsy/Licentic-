@@ -209,6 +209,19 @@ curl -X POST https://<dashboard>/api/v1/feedback -H "x-api-key: lk_..." -H "Cont
 Without a license key, send `productCode` instead. Feedback whose email matches a customer is
 linked to that customer automatically.
 
+**Images:** upload the screenshots to your MinIO (or other S3-compatible) bucket first, then send
+their object keys, up to 5:
+
+```json
+{ "licenseKey": "...", "message": "Sync fails", "images": ["feedback/2026/11/shot.png", "s3://other-bucket/photo.jpg"] }
+```
+
+Each image can be a key in the organization's bucket, `s3://bucket/key`, a path-style URL
+(`https://minio.example.com/bucket/key`) or `{ "key", "bucket", "name" }`. Licentic reads them with
+the storage settings under **Feedback → Image storage** (a read-only key is enough) and shows them
+with the feedback; the bucket stays private. PNG, JPEG, GIF, WebP, BMP and AVIF up to 10 MB each;
+SVG is not shown. The website form can't attach bucket images.
+
 **Retries:** send your own id for each feedback as `externalId` (e.g. the row id in your database).
 If a call times out, send it again with the same `externalId`: Licentic stores it once and answers
 `200 { "duplicate": true, "id": ... }` for the repeat (`201` the first time). Keep feedback in your

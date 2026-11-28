@@ -19,6 +19,8 @@ export const toPublicUser = (user) => {
     "resetPasswordExpires",
     "mfaSecret",
     "mfaPendingSecret",
+    "mfaPendingName",
+    "mfaDevices",
     "mfaBackupCodes",
     "tokenVersion",
     "__v",

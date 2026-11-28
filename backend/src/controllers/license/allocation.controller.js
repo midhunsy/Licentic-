@@ -16,12 +16,38 @@ import { recordAudit } from "../../services/audit.service.js";
 import { oneEntryPerCustomerProduct } from "../../services/licenseGrouping.service.js";
 import { alreadyActiveMessage } from "../../services/allocationGuard.service.js";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_DAYS = 3650;
+
+/**
+ * A length chosen when allocating: { durationDays } (1-3650) or { endDate } (a date, or a
+ * YYYY-MM-DD day, which then lasts to the end of that day in India). Null when neither is given.
+ */
+export const customDuration = ({ durationDays, endDate }) => {
+  const given = (v) => v !== undefined && v !== null && v !== "";
+  if (given(endDate)) {
+    const raw = String(endDate).trim();
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T23:59:59.999+05:30`) : new Date(raw);
+    if (Number.isNaN(end.getTime())) throw new ApiError(400, "endDate must be a date, e.g. 2026-12-31");
+    const ms = end.getTime() - Date.now();
+    if (ms <= 0) throw new ApiError(400, "The end date must be in the future");
+    if (ms > MAX_DAYS * DAY_MS) throw new ApiError(400, `The end date can be up to ${MAX_DAYS} days away`);
+    return { days: Math.max(1, Math.ceil(ms / DAY_MS)), endDate: end };
+  }
+  if (given(durationDays)) {
+    const n = Number(durationDays);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_DAYS) throw new ApiError(400, `durationDays must be a whole number from 1 to ${MAX_DAYS}`);
+    return { days: n, endDate: null };
+  }
+  return null;
+};
+
 // ----------------------------------------------------------------------
 // LiCENSE Allocation
 // ----------------------------------------------------------------------
 
 export const allocationHandler = async (req, res, next, session) => {
-    const { licenseId, units, newOwnerId, billingPeriod } = req.body;
+    const { licenseId, units, newOwnerId, billingPeriod, durationDays, endDate: endDateInput } = req.body;
     
     // ✅ Validate billingPeriod if provided (defaults to monthly)
     const validPeriods = ["monthly", "quarterly", "half-yearly", "yearly"];
@@ -60,6 +86,22 @@ export const allocationHandler = async (req, res, next, session) => {
       validityDays = licenseType.getValidityDays(selectedPeriod);
     } catch (err) {
       return next(new ApiError(400, err.message));
+    }
+
+    // A length chosen for this allocation (the organization only): a number of days, or the
+    // date it ends. Otherwise the plan's own: its fixed length, or the days for the period.
+    let customEndDate = null;
+    try {
+      const custom = customDuration({ durationDays, endDate: endDateInput });
+      if (custom) {
+        if (!["company", "admin"].includes(req.user.role)) {
+          return next(new ApiError(403, "Only the organization can choose a custom length; partners give the plan's periods"));
+        }
+        validityDays = custom.days;
+        customEndDate = custom.endDate;
+      }
+    } catch (err) {
+      return next(err);
     }
 
     console.log(`📅 Selected period: ${selectedPeriod}, Validity: ${validityDays} days`);
@@ -253,8 +295,8 @@ console.log("BILLING PERIOD:", billingPeriod);
     // ============================================================================
     // ✅ CALCULATE END DATE BASED ON BILLING PERIOD
     // ============================================================================
-    const endDate = new Date(actualStartDate);
-    endDate.setDate(endDate.getDate() + validityDays);
+    const endDate = customEndDate ? new Date(customEndDate) : new Date(actualStartDate);
+    if (!customEndDate) endDate.setDate(endDate.getDate() + validityDays);
 
     console.log(`📅 License will be valid for ${validityDays} days`);
     console.log(`📅 Start: ${actualStartDate.toDateString()}`);
@@ -295,6 +337,8 @@ console.log("BILLING PERIOD:", billingPeriod);
           actualStartDate.getDate()
         );
     }
+
+    if (usageCycleEnd > endDate) usageCycleEnd = new Date(endDate);
 
     // ------------------------------
     // 6. Create Child License

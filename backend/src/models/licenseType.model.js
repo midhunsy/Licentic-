@@ -57,6 +57,10 @@ const LicenseTypeSchema = new Schema(
       yearly:         { type: Number, default: 20 },
     },
 
+    // A plan with one fixed length (e.g. a 7-day trial): every period, checkout and allocation
+    // give exactly this many days. Null: the plan uses validityConfig per billing period.
+    fixedDays: { type: Number, min: 1, max: 3650, default: null },
+
     // Keep this for backward compatibility (defaults to monthly)
     validityDays: {
       type: Number,
@@ -74,6 +78,7 @@ LicenseTypeSchema.methods.getValidityDays = function(period = "monthly") {
     throw new Error(`Invalid period: ${period}. Must be one of: ${validPeriods.join(", ")}`);
   }
 
+  if (this.fixedDays) return this.fixedDays;
   return this.validityConfig?.[period] || this.validityDays;
 };
 

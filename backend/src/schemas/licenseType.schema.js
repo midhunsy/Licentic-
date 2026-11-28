@@ -71,6 +71,12 @@ export const licTypeCreateSchema = Joi.object({
   }).optional(),
    // ✅ OPTIONAL fallback (legacy support)
   validityDays: Joi.number().min(1).optional(),
+  // One fixed length in days for every period (e.g. 7 for a trial); null: per-period validity
+  fixedDays: Joi.number().integer().min(1).max(3650).allow(null).optional().messages({
+    "number.base": "Fixed length must be a number of days",
+    "number.min": "Fixed length must be at least 1 day",
+    "number.max": "Fixed length can be up to 3650 days",
+  }),
    discountConfig: Joi.object({          // ✅ ADD THIS
     monthly:        Joi.number().min(0).max(100).default(0),
     quarterly:      Joi.number().min(0).max(100).default(5),
@@ -79,10 +85,10 @@ export const licTypeCreateSchema = Joi.object({
   }).optional(),
 })
   // ✅ Enforce at least one validity source
-  .or("validityConfig", "validityDays")
+  .or("validityConfig", "validityDays", "fixedDays")
   .messages({
     "object.missing":
-      "Either validityConfig or validityDays must be provided",
+      "Give the plan its validity: days per period (validityConfig), or one fixed length (fixedDays)",
 });
 
 
@@ -135,6 +141,11 @@ export const licTypeUpdateSchema = Joi.object({
 
   // ✅ Legacy fallback
   validityDays: Joi.number().min(1),
+  fixedDays: Joi.number().integer().min(1).max(3650).allow(null).messages({
+    "number.base": "Fixed length must be a number of days",
+    "number.min": "Fixed length must be at least 1 day",
+    "number.max": "Fixed length can be up to 3650 days",
+  }),
    discountConfig: Joi.object({          // ✅ ADD THIS
     monthly:        Joi.number().min(0).max(100),
     quarterly:      Joi.number().min(0).max(100),

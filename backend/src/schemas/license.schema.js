@@ -110,16 +110,30 @@ export const allocateLicenseSchema = Joi.object({
       "any.required": "Units field is required",
     }),
 
-  // ✅ ADD: Required billing period
+  // The plan's billing period; not needed when a length of the organization's choosing is given
   billingPeriod: Joi.string()
     .valid("monthly", "quarterly", "half-yearly", "yearly")
-    .required()
+    .when("durationDays", {
+      is: Joi.exist(),
+      then: Joi.optional(),
+      otherwise: Joi.when("endDate", { is: Joi.exist(), then: Joi.optional(), otherwise: Joi.required() }),
+    })
     .messages({
       "string.base": "Billing period must be a string",
       "any.only": "Billing period must be one of: monthly, quarterly, half-yearly, yearly",
       "any.required": "Billing period is required",
     }),
 
+  // Any length instead of the plan's period (the organization only): a number of days, or the
+  // day the license ends (checked in the allocation)
+  durationDays: Joi.number().integer().min(1).max(3650).optional().messages({
+    "number.base": "durationDays must be a number of days",
+    "number.integer": "durationDays must be a whole number",
+    "number.min": "durationDays must be at least 1",
+    "number.max": "durationDays can be up to 3650",
+  }),
+  endDate: Joi.string().max(40).optional(),
+
   // Filling a partner's stock request (closes it in the same transaction)
   stockRequestId: Joi.string().hex().length(24).optional(),
-});
+}).oxor("durationDays", "endDate");

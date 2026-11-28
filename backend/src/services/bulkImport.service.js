@@ -18,7 +18,7 @@ import { issueInvite, unusablePassword } from "./invite.service.js";
 import { assertCustomerReachable } from "./partnerScope.service.js";
 import { findCustomerByEmail, normalizeEmail } from "../utils/projectScope.js";
 import { toStateCode } from "../utils/zones.js";
-import { allocationHandler } from "../controllers/license/allocation.controller.js";
+import { allocationHandler, customDuration } from "../controllers/license/allocation.controller.js";
 
 export const MAX_ROWS = 1000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -40,6 +40,9 @@ const ALIASES = {
   product: ["product", "product_code", "product_name", "software"],
   plan: ["plan", "plan_name", "license_type", "licence_type", "edition"],
   billing: ["billing", "billing_period", "period", "billing_cycle", "cycle", "duration"],
+  // A length of the organization's choosing instead of the plan's period
+  days: ["days", "duration_days", "validity_days", "trial_days", "number_of_days"],
+  end_date: ["end_date", "until", "valid_until", "expiry", "expiry_date", "ends_on"],
   units: ["units", "quantity", "qty", "licenses", "licences", "count"],
 };
 const keyOf = (k) => String(k || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -275,6 +278,17 @@ export const importAllocations = async (req, rows, { dryRun, sendInvites }) => {
     if (!billingPeriod) problems.push(`billing period "${r.billing}" must be monthly, quarterly, half-yearly or yearly`);
     const units = r.units ? Number(r.units) : 1;
     if (!Number.isInteger(units) || units < 1 || units > 100000) problems.push(`units "${r.units}" must be a whole number of 1 or more`);
+    let custom = null;
+    if (r.days || r.end_date) {
+      if (!["company", "admin"].includes(role)) problems.push("only the organization can set days or an end date; partners give the plan's periods");
+      else {
+        try {
+          custom = customDuration({ durationDays: r.days || undefined, endDate: r.days ? undefined : r.end_date });
+        } catch (err) {
+          problems.push(err.message);
+        }
+      }
+    }
     if (problems.length) {
       results.push(rowResult(n, "error", problems.join("; "), { email }));
       continue;
@@ -355,7 +369,8 @@ export const importAllocations = async (req, rows, { dryRun, sendInvites }) => {
       }
       const pool = ranked[0];
       poolLeft.set(pool.id, pool.left - units);
-      const what = `${units > 1 ? `${units} × ` : ""}${product.name} ${plan.name} (${billingPeriod})`;
+      const length = custom ? (custom.endDate ? `until ${r.end_date}` : `${custom.days} days`) : billingPeriod;
+      const what = `${units > 1 ? `${units} × ` : ""}${product.name} ${plan.name} (${length})`;
 
       if (dryRun) {
         results.push(rowResult(n, "ready", `${createCustomer ? "new customer, " : ""}will get ${what}`, { email }));
@@ -367,7 +382,13 @@ export const importAllocations = async (req, rows, { dryRun, sendInvites }) => {
         const { user } = await createPerson(req, { name: r.name, email, role: "customer", sendInvites });
         recipientId = user._id;
       }
-      const { status, payload } = await allocateOne(req, { licenseId: pool.id, newOwnerId: String(recipientId), units, billingPeriod });
+      const { status, payload } = await allocateOne(req, {
+        licenseId: pool.id,
+        newOwnerId: String(recipientId),
+        units,
+        billingPeriod,
+        ...(custom ? (custom.endDate ? { endDate: r.end_date } : { durationDays: custom.days }) : {}),
+      });
       if (status >= 400) throw new ApiError(status, payload?.message || "Allocation failed");
       results.push(rowResult(n, "done", `${createCustomer ? "customer added, " : ""}${what} allocated`, { email }));
     } catch (err) {

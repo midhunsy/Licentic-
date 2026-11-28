@@ -51,10 +51,10 @@ const Login = () => {
       }
 
       login(data.user, data.token);
-      // Signed in with a backup code: say how many are left, and nudge when few remain
+      // Signed in with a recovery code: say how many are left, and nudge when few remain
       if (typeof data.backupCodesLeft === "number") {
         const few = data.backupCodesLeft <= 3;
-        toast[few ? "warning" : "info"](`Backup code used. ${data.backupCodesLeft} left${few ? ": get new ones on the Security page" : ""}.`);
+        toast[few ? "warning" : "info"](`Recovery code used. ${data.backupCodesLeft} left${few ? ": get new ones on the Security page" : ""}.`);
       } else toast.success("Login successful!");
       // Accounts created with a temporary password must replace it first
       navigate(data.user?.mustChangePassword ? "/change-password" : next);
@@ -272,7 +272,7 @@ const Login = () => {
                     autoFocus
                     required
                   />
-                  <p className="text-xs text-gray-500 mt-1">Enter the 6-digit code from your authenticator app. Lost your phone? Enter one of your backup codes instead.</p>
+                  <p className="text-xs text-gray-500 mt-1">Enter the 6-digit code from any of your authenticator apps. Lost access to them? Enter one of your recovery codes instead.</p>
                 </div>
               )}
 

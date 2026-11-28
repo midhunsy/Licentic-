@@ -7,6 +7,7 @@ import User from "../models/user.model.js";
 import ApiError from "../utils/ApiError.js";
 import { withoutTenantScope } from "../utils/tenantPlugin.js";
 import { findCustomerByEmail, normalizeEmail } from "../utils/projectScope.js";
+import { parseImageRefs } from "./feedbackImages.service.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const text = (value, max) => {
@@ -23,7 +24,8 @@ export const cleanFeedback = (body = {}) => {
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new ApiError(400, "rating must be a whole number from 1 to 5");
   }
   const message = text(body.message, 2000) || "";
-  if (!rating && message.length < 2) throw new ApiError(400, "Give a rating or write a message");
+  const images = parseImageRefs(body.images ?? body.attachments ?? body.imageKeys);
+  if (!rating && message.length < 2 && !images.length) throw new ApiError(400, "Give a rating, write a message or attach an image");
   const category = FEEDBACK_CATEGORIES.includes(body.category) ? body.category : "other";
   const email = text(body.email, 200);
   if (email && !EMAIL.test(email)) throw new ApiError(400, "That email address doesn't look right");
@@ -32,6 +34,7 @@ export const cleanFeedback = (body = {}) => {
   if (externalId && externalId.length > 100) throw new ApiError(400, "externalId can be up to 100 characters");
   return {
     externalId,
+    images,
     rating,
     message,
     category,
@@ -53,7 +56,14 @@ export const recordFeedback = async ({ product, fields, source = "website", lice
       ? withoutTenantScope(() => Feedback.findOne({ tenantId, productId: product._id, externalId: fields.externalId }).lean())
       : null;
   const seen = await earlier();
-  if (seen) return { ...seen, duplicate: true };
+  if (seen) {
+    // A retry that now carries images the first attempt didn't: they're added
+    if (fields.images?.length && !seen.images?.length) {
+      await withoutTenantScope(() => Feedback.updateOne({ _id: seen._id }, { $set: { images: fields.images } }));
+      return { ...seen, images: fields.images, duplicate: true };
+    }
+    return { ...seen, duplicate: true };
+  }
 
   let customerId = license?.ownerUserId || null;
   if (!customerId && fields.email) {

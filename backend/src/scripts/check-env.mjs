@@ -87,6 +87,11 @@ if (has("GEOTRACK_WEBHOOK_URL") || has("GEOTRACK_WEBHOOK_SECRET")) {
   url("GEOTRACK_WEBHOOK_URL");
   strength("GEOTRACK_WEBHOOK_SECRET", { min: 24 });
 } else ok("GEOTRACK_WEBHOOK_URL", "GeoTrack provisioning off");
+const minio = ["MINIO_ENDPOINT", "MINIO_BUCKET", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"];
+if (minio.some(has)) {
+  url("MINIO_ENDPOINT");
+  for (const k of minio.slice(1)) has(k) ? ok(k) : fail(k, "missing (feedback images need all four MINIO_ settings)");
+} else ok("MINIO_ENDPOINT", "feedback images from the server settings off (organizations can set their own)");
 
 const icon = { ok: "PASS", warn: "WARN", fail: "FAIL" };
 console.log(`Checking ${fs.existsSync(file) ? path.relative(process.cwd(), file) : "process environment"} (values are never printed)\n`);

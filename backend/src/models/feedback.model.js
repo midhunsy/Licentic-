@@ -27,6 +27,11 @@ const feedbackSchema = new Schema(
     // The sender's own id for this feedback (e.g. the row id in the product's database): sending
     // the same id again returns the stored feedback instead of a second copy, so retries are safe
     externalId: { type: String, trim: true, maxlength: 100, default: null },
+    // Images the sender uploaded to the organization's MinIO/S3 bucket (see feedbackImages.service.js)
+    images: {
+      type: [{ _id: false, bucket: { type: String, default: null }, key: String, name: { type: String, default: null } }],
+      default: [],
+    },
     pageUrl: { type: String, trim: true, maxlength: 500, default: null },
     userAgent: { type: String, trim: true, maxlength: 300, default: null },
 

@@ -56,10 +56,13 @@ const KINDS = {
       ["plan", true, "Professional", "Plan name as in License Types"],
       ["billing_period", false, "yearly", "monthly, quarterly, half-yearly or yearly (default yearly)"],
       ["units", false, "1", "Customers get 1; partners any number"],
+      ["days", false, "", "Organization only: any length in days instead of the period, e.g. 7 for a trial"],
+      ["end_date", false, "", "Organization only: or the day it ends, e.g. 2027-03-31"],
     ],
     examples: [
-      { email: "asha@example.com", name: "Asha Verma", product: "GeoTrack", plan: "Professional", billing_period: "yearly", units: "1" },
-      { email: "pune@example.com", name: "", product: "GeoTrack", plan: "Starter", billing_period: "yearly", units: "10" },
+      { email: "asha@example.com", name: "Asha Verma", product: "GeoTrack", plan: "Professional", billing_period: "yearly", units: "1", days: "", end_date: "" },
+      { email: "ravi@example.com", name: "Ravi Kumar", product: "GeoTrack", plan: "Free Trial", billing_period: "", units: "1", days: "7", end_date: "" },
+      { email: "pune@example.com", name: "", product: "GeoTrack", plan: "Starter", billing_period: "yearly", units: "10", days: "", end_date: "" },
     ],
   },
 };

@@ -167,7 +167,7 @@ export default function CheckoutPage() {
                     onClick={() => setCycle(c)}
                     className={`rounded-lg border px-2 py-2 text-sm text-left transition ${cycle === c ? "border-sky-500 bg-sky-50 ring-1 ring-sky-400" : "hover:bg-gray-50"}`}
                   >
-                    <span className="font-medium text-gray-900 block">{CYCLE_LABEL[c]}</span>
+                    <span className="font-medium text-gray-900 block">{plan.fixedDays ? `${plan.fixedDays} days` : CYCLE_LABEL[c]}</span>
                     <span className="text-xs text-gray-500">{inr(plan.cycles[c].perMonth)}/mo{plan.cycles[c].discountPct ? ` · save ${plan.cycles[c].discountPct}%` : ""}</span>
                   </button>
                 ))}
@@ -177,11 +177,14 @@ export default function CheckoutPage() {
 
           <div className="rounded-lg bg-gray-50 border p-3 text-sm space-y-1">
             {plan.free ? (
-              <div className="flex justify-between font-semibold"><span>Price</span><span>Free</span></div>
+              <>
+                <div className="flex justify-between font-semibold"><span>Price</span><span>Free</span></div>
+                {plan.fixedDays && <div className="flex justify-between text-gray-600"><span>Lasts</span><span>{plan.fixedDays} day{plan.fixedDays === 1 ? "" : "s"}</span></div>}
+              </>
             ) : (
               <>
                 {q.discountPct > 0 && <div className="flex justify-between text-gray-500"><span>Before {q.discountPct}% discount</span><span className="line-through">{inr(q.beforeDiscount)}</span></div>}
-                <div className="flex justify-between"><span className="text-gray-600">{plan.name}, 1 {CYCLE_NOUN[cycle]}</span><span>{inr(q.subtotal)}</span></div>
+                <div className="flex justify-between"><span className="text-gray-600">{plan.name}, {plan.fixedDays ? `${plan.fixedDays} days` : `1 ${CYCLE_NOUN[cycle]}`}</span><span>{inr(q.subtotal)}</span></div>
                 <div className="flex justify-between"><span className="text-gray-600">GST {gstRate}%</span><span>{inr(q.gst)}</span></div>
                 <div className="flex justify-between border-t pt-1 font-semibold text-gray-900"><span>Total</span><span>{inr(q.total)}</span></div>
               </>

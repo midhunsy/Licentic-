@@ -15,7 +15,15 @@ const PASSWORD = "Demo@12345";
 
 // Never run the sandbox with the real .env (production credentials and settings)
 isolateFromDotenv();
+// Feedback images come from a stand-in MinIO (set MINIO_* yourself to use a real one)
+const { startFakeMinio, FAKE_MINIO } = await import("./fake-minio.mjs");
+const fakeMinio = await startFakeMinio();
 Object.assign(process.env, {
+  MINIO_ENDPOINT: fakeMinio.endpoint,
+  MINIO_BUCKET: "feedback",
+  MINIO_BUCKETS: "extra",
+  MINIO_ACCESS_KEY: FAKE_MINIO.accessKey,
+  MINIO_SECRET_KEY: FAKE_MINIO.secretKey,
   NODE_ENV: "development",
   PORT,
   JWT_SECRET: "sandbox-jwt-secret-not-for-production-0123456789",
@@ -122,6 +130,19 @@ await api("POST", "/api/license/allocate", cpToken, { licenseId: cpStock._id, ne
 // States, so the zone charts and filters have something to show
 for (const [id, state] of [[seeded.distributor._id, "09"], [seeded.channel_partner._id, "07"], [customer._id, "27"], [cpCustomer._id, "29"]]) {
   await api("PATCH", `/api/user/${id}/location`, companyToken, { state });
+}
+
+// Feedback from inside an app, with screenshots in the (stand-in) MinIO bucket
+{
+  const key = (await api("POST", "/api/api-keys", companyToken, { name: "Sandbox app backend" }))?.key;
+  const products = (await api("GET", "/api/product", companyToken))?.products || [];
+  if (key && products[0]) {
+    await fetch(`${BASE}/api/v1/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": key },
+      body: JSON.stringify({ productCode: products[0].productId, rating: 2, category: "problem", message: "Sync fails after the last update; screenshots attached.", email: "customer@sandbox.example.com", images: ["feedback/shots/screen 1.png", "s3://extra/photo.png", "feedback/page.svg"] }),
+    });
+  }
 }
 
 // A year of realistic activity for the dashboards (SANDBOX_DEMO=off for the bare minimum)

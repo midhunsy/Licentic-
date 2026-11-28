@@ -18,7 +18,15 @@ const PORT = process.env.TEST_PORT || "4100";
 // organization name...) out of tests. Only the values below apply.
 import { isolateFromDotenv } from "./isolate-env.mjs";
 isolateFromDotenv();
+// Feedback images come from a stand-in MinIO that checks signatures like the real one
+const { startFakeMinio, FAKE_MINIO } = await import("./fake-minio.mjs");
+const fakeMinio = await startFakeMinio();
 Object.assign(process.env, {
+  MINIO_ENDPOINT: fakeMinio.endpoint,
+  MINIO_BUCKET: "feedback",
+  MINIO_BUCKETS: "",
+  MINIO_ACCESS_KEY: FAKE_MINIO.accessKey,
+  MINIO_SECRET_KEY: FAKE_MINIO.secretKey,
   NODE_ENV: "test",
   PORT,
   JWT_SECRET: "test-jwt-secret-please-change-0123456789abcdef",
@@ -125,6 +133,7 @@ const child = spawn(process.execPath, [path.join(__dirname, "smoke-test.mjs")], 
 
 const code = await new Promise((resolve) => child.on("exit", resolve));
 server.close();
+fakeMinio.server.close();
 await (await import("mongoose")).default.disconnect();
 await replSet.stop();
 process.exit(code ?? 1);

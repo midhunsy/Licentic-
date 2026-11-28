@@ -11,6 +11,8 @@
  *   GET   /api/feedback/export              the filtered list as CSV
  *   PATCH /api/feedback/:id                 { status?, note? }
  *   POST  /api/feedback/mark-reviewed       { productId? } every "new" one becomes "reviewed"
+ *   GET   /api/feedback/:id/images/:n       an attached image, read from the organization's bucket
+ *   GET|PUT|DELETE /api/feedback/storage    where the images are (MinIO/S3); POST /storage/test
  *
  * From inside the software: POST /api/v1/feedback (v1.controller.js).
  */
@@ -24,6 +26,9 @@ import catchAsync from "../utils/catchAsync.js";
 import sendResponse from "../utils/ApiResponse.js";
 import { findProduct } from "./publicPricing.controller.js";
 import { cleanFeedback, feedbackFilter, recordFeedback } from "../services/feedback.service.js";
+import FeedbackStorage from "../models/feedbackStorage.model.js";
+import { readImage, storageFor, testStorage, validateStorageInput } from "../services/feedbackImages.service.js";
+import { recordAudit } from "../services/audit.service.js";
 
 // ---------------------------------------------------------------- public
 
@@ -34,7 +39,7 @@ export const submitPublicFeedback = catchAsync(async (req, res) => {
   // A hidden field only bots fill in: answer as if it worked, store nothing
   if (req.body?.website) return res.status(201).json({ success: true, message: "Thank you for your feedback" });
 
-  const fields = cleanFeedback(req.body);
+  const fields = cleanFeedback({ ...req.body, images: undefined, attachments: undefined, imageKeys: undefined });
   const saved = await recordFeedback({ product, fields, source: "website", userAgent: req.get("user-agent") });
   res.status(saved.duplicate ? 200 : 201).json({ success: true, message: "Thank you for your feedback", id: saved._id, duplicate: !!saved.duplicate });
 });
@@ -62,6 +67,7 @@ const present = (f) => ({
   source: f.source,
   pageUrl: f.pageUrl,
   externalId: f.externalId || null,
+  images: (f.images || []).map((img, index) => ({ index, name: img.name || img.key.split("/").pop(), key: img.key, bucket: img.bucket || null })),
   status: f.status,
   note: f.note,
   handledBy: f.handledBy ? { id: f.handledBy._id, name: f.handledBy.name } : null,
@@ -168,6 +174,75 @@ export const markAllReviewed = catchAsync(async (req, res, next) => {
   sendResponse(res, 200, "Marked as reviewed", { updated: result.modifiedCount || 0 });
 });
 
+// GET /api/feedback/:id/images/:index — the image bytes, read from the organization's bucket
+export const feedbackImage = catchAsync(async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return next(new ApiError(404, "Feedback not found"));
+  const doc = await Feedback.findOne({ _id: req.params.id }).select("images tenantId").lean();
+  if (!doc) return next(new ApiError(404, "Feedback not found"));
+  const ref = doc.images?.[Number(req.params.index)];
+  if (!ref || !/^\d+$/.test(req.params.index)) return next(new ApiError(404, "No such image on this feedback"));
+  const { buffer, contentType } = await readImage(await storageFor(doc.tenantId), ref);
+  res.setHeader("Content-Type", contentType);
+  res.setHeader("Cache-Control", "private, max-age=300");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", "default-src 'none'");
+  res.status(200).send(buffer);
+});
+
+const presentStorage = (s) =>
+  s
+    ? {
+        source: s.source,
+        endpoint: s.endpoint,
+        region: s.region || "us-east-1",
+        bucket: s.bucket,
+        extraBuckets: s.extraBuckets || [],
+        accessKey: s.source === "server" ? null : s.accessKey,
+        hasSecret: true,
+      }
+    : null;
+
+// GET /api/feedback/storage — the settings in use (never the secret)
+export const getFeedbackStorage = catchAsync(async (req, res) => {
+  const storage = await storageFor(req.user.tenantId);
+  sendResponse(res, 200, "Image storage", { configured: !!storage, storage: presentStorage(storage) });
+});
+
+// PUT /api/feedback/storage { endpoint, bucket, accessKey, secretKey?, region?, extraBuckets? }
+export const saveFeedbackStorage = catchAsync(async (req, res) => {
+  const existing = await FeedbackStorage.findOne({}).select("+secretKey");
+  const input = validateStorageInput(req.body || {}, existing);
+  if (existing) {
+    Object.assign(existing, input, { updatedBy: req.user.staff?.id || req.user.userid });
+    await existing.save();
+  } else {
+    await FeedbackStorage.create({ ...input, tenantId: req.user.tenantId, updatedBy: req.user.staff?.id || req.user.userid });
+  }
+  await recordAudit({ action: "feedback.storage_update", entityType: "organization", entityId: req.user.tenantId, after: { endpoint: input.endpoint, bucket: input.bucket, secretChanged: !!input.secretKey }, req });
+  const storage = await storageFor(req.user.tenantId);
+  sendResponse(res, 200, "Image storage saved", { configured: true, storage: presentStorage(storage) });
+});
+
+// DELETE /api/feedback/storage — back to the server's settings (main organization) or none
+export const removeFeedbackStorage = catchAsync(async (req, res) => {
+  await FeedbackStorage.deleteOne({});
+  await recordAudit({ action: "feedback.storage_remove", entityType: "organization", entityId: req.user.tenantId, req });
+  const storage = await storageFor(req.user.tenantId);
+  sendResponse(res, 200, "Image storage removed", { configured: !!storage, storage: presentStorage(storage) });
+});
+
+// POST /api/feedback/storage/test { key? } — can Licentic read the bucket (and that image)?
+export const testFeedbackStorage = catchAsync(async (req, res) => {
+  const storage = await storageFor(req.user.tenantId);
+  if (!storage) return sendResponse(res, 200, "Not set up", { ok: false, message: "Save the storage settings first" });
+  try {
+    const result = await testStorage(storage, req.body?.key ? String(req.body.key) : null);
+    sendResponse(res, 200, result.message, result);
+  } catch (err) {
+    sendResponse(res, 200, err.message, { ok: false, message: err.message });
+  }
+});
+
 const csvCell = (v) => {
   const s = v == null ? "" : String(v);
   // Neutralise spreadsheet formulas, quote everything
@@ -177,7 +252,7 @@ const csvCell = (v) => {
 
 export const exportFeedback = catchAsync(async (req, res) => {
   const rows = await populated(Feedback.find(feedbackFilter(req.query)).sort({ createdAt: -1 }).limit(10_000));
-  const head = ["Date", "Product", "Rating", "Type", "Message", "Name", "Email", "Customer", "From", "Page", "Status", "Note"];
+  const head = ["Date", "Product", "Rating", "Type", "Message", "Name", "Email", "Customer", "From", "Page", "Status", "Note", "Images"];
   const lines = rows.map((f) =>
     [
       new Date(f.createdAt).toISOString(),
@@ -192,6 +267,7 @@ export const exportFeedback = catchAsync(async (req, res) => {
       f.pageUrl,
       f.status,
       f.note,
+      (f.images || []).map((img) => (img.bucket ? `${img.bucket}/${img.key}` : img.key)).join(" "),
     ].map(csvCell).join(",")
   );
   res.setHeader("Content-Type", "text/csv; charset=utf-8");

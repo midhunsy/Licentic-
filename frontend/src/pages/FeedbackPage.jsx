@@ -10,6 +10,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import SearchSelect from "@/components/ui/search-select";
 import { PageHeader } from "@/components/dashboard/kit";
 import { useProductFilter } from "@/context/ProductFilterContext";
+import FeedbackImages from "@/components/feedback/FeedbackImages";
+import ImageStorageSettings from "@/components/feedback/ImageStorageSettings";
 
 const TYPES = { idea: "Idea", problem: "Problem", praise: "Praise", question: "Question", other: "Other" };
 const TYPE_TONE = {
@@ -90,7 +92,8 @@ function FeedbackItem({ f, onChange }) {
             </span>
             <span className="text-gray-400">{when(f.createdAt)}</span>
           </div>
-          {f.message ? <p className="whitespace-pre-wrap break-words text-sm text-gray-900">{f.message}</p> : <p className="text-sm italic text-gray-400">Rating only</p>}
+          {f.message ? <p className="whitespace-pre-wrap break-words text-sm text-gray-900">{f.message}</p> : !f.images?.length && <p className="text-sm italic text-gray-400">Rating only</p>}
+          <FeedbackImages feedbackId={f.id} images={f.images} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
             <span>{f.name || "Anonymous"}{f.email && <> · <a className="text-sky-700 hover:underline" href={`mailto:${f.email}`}>{f.email}</a></>}</span>
             {f.customer && <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">Customer: {f.customer.name}</span>}
@@ -530,12 +533,16 @@ export default function FeedbackPage() {
         <TabsList>
           <TabsTrigger value="responses">Responses</TabsTrigger>
           <TabsTrigger value="embed">Add to a website</TabsTrigger>
+          <TabsTrigger value="storage">Image storage</TabsTrigger>
         </TabsList>
         <TabsContent value="responses" className="mt-4">
           <Responses key={reloadKey} products={products} />
         </TabsContent>
         <TabsContent value="embed" className="mt-4">
           <Embed products={products} />
+        </TabsContent>
+        <TabsContent value="storage" className="mt-4">
+          <ImageStorageSettings />
         </TabsContent>
       </Tabs>
     </div>

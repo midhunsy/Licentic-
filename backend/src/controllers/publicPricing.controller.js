@@ -97,6 +97,8 @@ const presentPlan = (plan, pool, registry) => {
     priceUnit: plan.price?.priceUnit || "per_user_per_month",
     users,
     free: (plan.price?.amount ?? 0) === 0,
+    // A fixed-length plan (e.g. a 7-day trial) is sold once, as "monthly", for exactly these days
+    fixedDays: plan.fixedDays || null,
     cycles,
     features: describeFeatures(plan, registry),
     available,
@@ -179,7 +181,7 @@ export const getCheckoutPlan = catchAsync(async (req, res) => {
     product: { code: product.productId, name: product.name, description: product.description || null, category: product.category || null },
     currency: "INR",
     gstRate: Math.round(GST_RATE * 100),
-    cycles: BILLING_CYCLES,
+    cycles: plan.fixedDays ? ["monthly"] : BILLING_CYCLES,
     plan: presentPlan(plan, pool, registry),
   });
 });

@@ -1249,6 +1249,78 @@ const run = async () => {
     `${upAlloc.status} ${upAlloc.json?.message} remaining=${bizRootStill?.remainingUnits}`
   );
 
+  // ---------------------------------------------------------------- ANY LENGTH: trials, custom days, until a date
+  {
+    const newCustomer = async (tag) => {
+      const r = await call("POST", "/api/user/register", { token: companyToken, body: { name: `Len ${tag}`, email: `len-${tag}-${stamp}@example.com`, password: "Length@12345", role: "customer" } });
+      return r.json?.user?._id || r.json?.data?.user?._id || r.json?.userId;
+    };
+    const daysBetween = (a, b) => (new Date(b).getTime() - new Date(a).getTime()) / DAY_MS;
+    const near = (x, target) => Math.abs(x - target) < 0.01;
+
+    // A plan with one fixed length: every period gives exactly that
+    const trialPlan = await call("POST", "/api/licenseType/create", {
+      token: companyToken,
+      body: { name: "Trial Seven", productId, price: { amount: 0, currency: "INR", billingPeriod: "monthly" }, features: { "user-limit": 5, "real-time-gps": true }, fixedDays: 7 },
+    });
+    const trialPool = await call("POST", "/api/license/create", { token: companyToken, body: { licenseTypeId: trialPlan.json?.licenseType?._id, totalUnits: 20, billingPeriod: "yearly" } });
+    const trialPoolId = trialPool.json?.license?._id;
+    const tc1 = await newCustomer("t1");
+    const trialYearly = await call("POST", "/api/license/allocate", { token: companyToken, body: { licenseId: trialPoolId, newOwnerId: tc1, units: 1, billingPeriod: "yearly" } });
+    const trialLic = trialYearly.json?.allocatedLicense;
+    check(
+      "Length: a fixed 7-day plan gives 7 days even when 'yearly' is chosen",
+      trialPlan.status === 201 && trialPlan.json?.licenseType?.fixedDays === 7 && trialYearly.status === 201 && near(daysBetween(trialLic?.startDate, trialLic?.endDate), 7),
+      `${trialPlan.status} fixed=${trialPlan.json?.licenseType?.fixedDays} ${trialYearly.status} days=${daysBetween(trialLic?.startDate, trialLic?.endDate)}`
+    );
+    const trialCheckout = await call("GET", `/api/public/checkout/${trialPoolId}`);
+    check("Length: the checkout offers a fixed-length plan once, with its days", trialCheckout.status === 200 && trialCheckout.json?.plan?.fixedDays === 7 && trialCheckout.json?.cycles?.join() === "monthly", JSON.stringify({ c: trialCheckout.json?.cycles, f: trialCheckout.json?.plan?.fixedDays }));
+    const selfTrial = await call("POST", "/api/lms/purchase-license", { body: { name: "Self Trial", email: `selftrial${stamp}@example.com`, licenseId: trialPoolId, billingCycle: "yearly" } });
+    check("Length: taking the free trial yourself also gives 7 days, whatever period is sent", selfTrial.status === 201 && selfTrial.json?.data?.validityDays === 7, `${selfTrial.status} ${JSON.stringify(selfTrial.json?.data)}`);
+    const planList = (await call("GET", "/api/licenseType", { token: companyToken })).json?.types || [];
+    check("Length: the plan list shows the fixed length", planList.find((t) => t._id === trialPlan.json?.licenseType?._id)?.fixedDays === 7, "");
+
+    // Any length when allocating, from any plan
+    const tc2 = await newCustomer("t2");
+    const sevenDays = await call("POST", "/api/license/allocate", { token: companyToken, body: { licenseId: rootId, newOwnerId: tc2, units: 1, billingPeriod: "yearly", durationDays: 7 } });
+    const sevenLic = sevenDays.json?.allocatedLicense;
+    check("Length: the organization can give any plan for a number of days (7 instead of a year)", sevenDays.status === 201 && near(daysBetween(sevenLic?.startDate, sevenLic?.endDate), 7) && sevenLic?.validityDays === 7, `${sevenDays.status} ${daysBetween(sevenLic?.startDate, sevenLic?.endDate)}`);
+
+    const tc3 = await newCustomer("t3");
+    const target = new Date(Date.now() + 45 * DAY_MS).toISOString().slice(0, 10);
+    const untilRes = await call("POST", "/api/license/allocate", { token: companyToken, body: { licenseId: rootId, newOwnerId: tc3, units: 1, endDate: target } });
+    const untilLic = untilRes.json?.allocatedLicense;
+    check(
+      "Length: or until a date, to the end of that day in India",
+      untilRes.status === 201 && new Date(untilLic?.endDate).toISOString() === new Date(`${target}T23:59:59.999+05:30`).toISOString(),
+      `${untilRes.status} ${untilLic?.endDate} vs ${target}`
+    );
+
+    const tc4 = await newCustomer("t4");
+    const distNow = (await call("POST", "/api/user/login", { body: { email: distEmail, password: SEED_PW } })).json?.token;
+    const distPool = ((await call("GET", "/api/license/own-licenses", { token: distNow })).json?.licenses || []).find((l) => l.remainingUnits > 0);
+    const [zero, tooLong, past, junk, partnerTry] = await Promise.all([
+      call("POST", "/api/license/allocate", { token: companyToken, body: { licenseId: rootId, newOwnerId: tc4, units: 1, durationDays: 0 } }),
+      call("POST", "/api/license/allocate", { token: companyToken, body: { licenseId: rootId, newOwnerId: tc4, units: 1, durationDays: 4000 } }),
+      call("POST", "/api/license/allocate", { token: companyToken, body: { licenseId: rootId, newOwnerId: tc4, units: 1, endDate: "2020-01-01" } }),
+      call("POST", "/api/license/allocate", { token: companyToken, body: { licenseId: rootId, newOwnerId: tc4, units: 1, endDate: "next tuesday" } }),
+      call("POST", "/api/license/allocate", { token: distNow, body: { licenseId: distPool?._id, newOwnerId: tc4, units: 1, durationDays: 3650 } }),
+    ]);
+    check(
+      "Length: 0 days, over 10 years, a past date or nonsense are refused; partners can't choose a length",
+      zero.status === 400 && tooLong.status === 400 && past.status === 400 && junk.status === 400 && partnerTry.status === 403 && /Only the organization can choose a custom length/.test(partnerTry.json?.message || ""),
+      `${zero.status}/${tooLong.status}/${past.status}/${junk.status}/${partnerTry.status} ${partnerTry.json?.message} pool=${!!distPool}`
+    );
+
+    // Bulk import: a days column
+    const bulkDays = await bulk("allocations", [{ email: `len-bulk-${stamp}@example.com`, name: "Len Bulk", product: "GeoTrack", plan: "Professional", days: "7" }], { run: true });
+    check("Length: bulk import takes a days column", bulkDays.json?.results?.[0]?.status === "done" && /7 days/.test(bulkDays.json?.results?.[0]?.message || ""), JSON.stringify(bulkDays.json?.results));
+
+    // Back to billing periods
+    const unfix = await call("PATCH", `/api/licenseType/update/${trialPlan.json?.licenseType?._id}`, { token: companyToken, body: { fixedDays: null, propagateFeatures: false } });
+    check("Length: a fixed length can be switched back to billing periods", unfix.status === 200 && !unfix.json?.licenseType?.fixedDays, `${unfix.status} ${unfix.json?.licenseType?.fixedDays}`);
+  }
+
   const partial = await webhook("refund.processed", { id: `rfnd_p1a_${stamp}`, payment_id: payA.id, amount: 5000 });
   const afterPartial = (await call("GET", `/api/license/${p1LicId}`, { token: companyToken })).json?.license;
   check(
@@ -1852,6 +1924,88 @@ const run = async () => {
     fbTry1.status === 201 && fbTry2.status === 200 && fbTry2.json?.duplicate === true && fbTry1.json?.id === fbTry2.json?.id && fbTwice.json?.total === 1 && fbTwice.json?.feedback?.[0]?.externalId === fbExt,
     `${fbTry1.status}/${fbTry2.status} ids ${fbTry1.json?.id} ${fbTry2.json?.id} total=${fbTwice.json?.total}`
   );
+
+  // Feedback images: keys in the organization's MinIO bucket, shown through Licentic
+  const fbImg = await v1call("POST", "/feedback", {
+    licenseKey: p4Key,
+    rating: 2,
+    message: "Screenshot of the sync error",
+    images: ["feedback/shots/screen 1.png", { key: "page.svg", name: "page.svg" }, "missing/none.png", "s3://other-bucket/x.png", `${process.env.MINIO_ENDPOINT}/extra/photo.png`],
+  });
+  const fbImgList = await call("GET", `/api/feedback?q=${encodeURIComponent("Screenshot of the sync error")}`, { token: companyToken3 });
+  const fbImgItem = fbImgList.json?.feedback?.[0];
+  check(
+    "Feedback images: up to 5 image keys are stored with the feedback",
+    fbImg.status === 201 && fbImgItem?.images?.length === 5 && fbImgItem.images[0].name === "screen 1.png" && fbImgItem.images[1].key === "page.svg",
+    `${fbImg.status} ${JSON.stringify(fbImgItem?.images)}`
+  );
+  const tooMany = await v1call("POST", "/feedback", { licenseKey: p4Key, message: "too many", images: ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png"] });
+  check("Feedback images: more than 5 refused (400)", tooMany.status === 400, `${tooMany.status}`);
+
+  const imgGet = (i, token = companyToken3) => fetch(`${BASE}/api/feedback/${fbImgItem?.id}/images/${i}`, { headers: { Authorization: `Bearer ${token}` } });
+  const img0 = await imgGet(0);
+  const img0Bytes = Buffer.from(await img0.arrayBuffer());
+  check(
+    "Feedback images: an image is read from the bucket (signed request) and served as PNG, even without a type in the bucket",
+    img0.status === 200 && img0.headers.get("content-type") === "image/png" && img0Bytes.slice(1, 4).toString() === "PNG" && /private/.test(img0.headers.get("cache-control") || ""),
+    `${img0.status} ${img0.headers.get("content-type")} ${img0Bytes.length}`
+  );
+  const [imgSvg, imgMissing, imgOtherBucket, imgExtra, imgNone, imgCust] = await Promise.all([imgGet(1), imgGet(2), imgGet(3), imgGet(4), imgGet(9), imgGet(0, custToken)]);
+  check(
+    "Feedback images: SVG refused (415), missing key 404, a bucket that isn't the organization's 403, no such image 404, customers can't read them",
+    imgSvg.status === 415 && imgMissing.status === 404 && imgOtherBucket.status === 403 && imgNone.status === 404 && [401, 403].includes(imgCust.status),
+    `${imgSvg.status}/${imgMissing.status}/${imgOtherBucket.status}/${imgNone.status}/${imgCust.status}`
+  );
+  check("Feedback images: a bucket outside the settings stays unreadable until it's added", imgExtra.status === 403, `${imgExtra.status}`);
+
+  const webImg = await call("POST", `/api/public/feedback/${fbCode}`, { body: { rating: 5, message: "Website with image try", images: ["feedback/shots/screen 1.png"] } });
+  const webImgList = await call("GET", `/api/feedback?q=${encodeURIComponent("Website with image try")}`, { token: companyToken3 });
+  check("Feedback images: the public website form can't attach bucket images", webImg.status === 201 && webImgList.json?.feedback?.[0]?.images?.length === 0, JSON.stringify(webImgList.json?.feedback?.[0]?.images));
+
+  const retryNoImg = await v1call("POST", "/feedback", { licenseKey: p4Key, message: "Retry adds images", externalId: `IMG-${stamp}` });
+  const retryImg = await v1call("POST", "/feedback", { licenseKey: p4Key, message: "Retry adds images", externalId: `IMG-${stamp}`, images: ["feedback/shots/screen 1.png"] });
+  const retryList = await call("GET", `/api/feedback?status=all&q=${encodeURIComponent("Retry adds images")}`, { token: companyToken3 });
+  check(
+    "Feedback images: a retry that now carries images adds them to the feedback already received",
+    retryNoImg.status === 201 && retryImg.status === 200 && retryList.json?.total === 1 && retryList.json?.feedback?.[0]?.images?.length === 1,
+    `${retryNoImg.status}/${retryImg.status} total=${retryList.json?.total}`
+  );
+
+  // Storage settings: the server's MinIO for the main organization, or the organization's own
+  const stServer = await call("GET", "/api/feedback/storage", { token: companyToken3 });
+  const stTest = await call("POST", "/api/feedback/storage/test", { token: companyToken3, body: { key: "feedback/shots/screen 1.png" } });
+  check(
+    "Feedback images: storage comes from the server settings, and the test reads the bucket and an image",
+    stServer.json?.configured === true && stServer.json?.storage?.source === "server" && stServer.json?.storage?.accessKey === null && stTest.json?.ok === true,
+    `${JSON.stringify(stServer.json?.storage)} ${stTest.json?.message}`
+  );
+  const stNoSecret = await call("PUT", "/api/feedback/storage", { token: companyToken3, body: { endpoint: process.env.MINIO_ENDPOINT, bucket: "feedback", accessKey: "fake-minio-access" } });
+  const stWrong = await call("PUT", "/api/feedback/storage", { token: companyToken3, body: { endpoint: process.env.MINIO_ENDPOINT, bucket: "feedback", extraBuckets: "extra", accessKey: "fake-minio-access", secretKey: "wrong-secret" } });
+  const stWrongTest = await call("POST", "/api/feedback/storage/test", { token: companyToken3, body: {} });
+  const stRight = await call("PUT", "/api/feedback/storage", { token: companyToken3, body: { endpoint: process.env.MINIO_ENDPOINT, bucket: "feedback", extraBuckets: "extra", accessKey: "fake-minio-access", secretKey: "fake-minio-secret-0123456789" } });
+  const stKeep = await call("PUT", "/api/feedback/storage", { token: companyToken3, body: { endpoint: process.env.MINIO_ENDPOINT, bucket: "feedback", extraBuckets: "extra", accessKey: "fake-minio-access" } });
+  const stRightTest = await call("POST", "/api/feedback/storage/test", { token: companyToken3, body: {} });
+  const imgExtraNow = await imgGet(4);
+  check(
+    "Feedback images: the organization's own settings (secret needed once, kept when left blank, never shown); a wrong secret fails the test",
+    stNoSecret.status === 400 && stWrong.status === 200 && stWrongTest.json?.ok === false && /access key and secret/.test(stWrongTest.json?.message || "") &&
+      stRight.status === 200 && stRight.json?.storage?.source === "organization" && !JSON.stringify(stRight.json).includes("fake-minio-secret") &&
+      stKeep.status === 200 && stRightTest.json?.ok === true && imgExtraNow.status === 200,
+    `${stNoSecret.status}/${stWrong.status} ${stWrongTest.json?.message} / ${stRight.status} ${stKeep.status} ${stRightTest.json?.message} extra=${imgExtraNow.status}`
+  );
+  const stRemove = await call("DELETE", "/api/feedback/storage", { token: companyToken3 });
+  check("Feedback images: removing the organization's settings falls back to the server's", stRemove.status === 200 && stRemove.json?.storage?.source === "server", JSON.stringify(stRemove.json?.storage));
+
+  // Another organization can't point its storage at this server's private network
+  const stB = await call("PUT", "/api/feedback/storage", { token: tokenB, body: { endpoint: process.env.MINIO_ENDPOINT, bucket: "feedback", accessKey: "fake-minio-access", secretKey: "fake-minio-secret-0123456789" } });
+  const stBTest = await call("POST", "/api/feedback/storage/test", { token: tokenB, body: {} });
+  const stBNone = await call("GET", `/api/feedback/${fbImgItem?.id}/images/0`, { token: tokenB });
+  check(
+    "Feedback images: other organizations' storage must be a public address, and they can't open this organization's images",
+    stB.status === 200 && stBTest.json?.ok === false && /public address/.test(stBTest.json?.message || "") && stBNone.status === 404,
+    `${stB.status} ${stBTest.json?.message} ${stBNone.status}`
+  );
+  await call("DELETE", "/api/feedback/storage", { token: tokenB });
 
   // Reading feedback: "mark all as reviewed" clears the new count (for one product or all)
   const fbNewBefore = (await call("GET", "/api/feedback/count", { token: companyToken3 })).json?.count;
@@ -2749,6 +2903,73 @@ const run = async () => {
     check("2FA: someone who lost their phone can turn two-factor off with a backup code", off.status === 200 && !!plain.json?.token && !plain.json?.mfaRequired, `${off.status} ${plain.status}`);
     const act = await call("GET", `/api/activity?category=auth.mfa`, { token: plain.json?.token });
     check("2FA: using and renewing backup codes is in the activity log", (act.json?.entries || []).some((e) => e.action === "auth.mfa_backup_used") && (act.json.entries || []).some((e) => e.action === "auth.mfa_backup_regenerate"), (act.json?.entries || []).map((e) => e.action).join(","));
+  }
+
+  // ---------------------------------------------------------------- SEVERAL AUTHENTICATORS
+  {
+    const { totpCode } = await import("../utils/totp.js");
+    const maEmail = `multiauth${stamp}@example.com`;
+    const PW = "Multi@12345";
+    await call("POST", "/api/user/register", { token: companyToken3, body: { name: "Multi Auth", email: maEmail, password: PW, role: "distributor" } });
+    let tok = (await call("POST", "/api/user/login", { body: { email: maEmail, password: PW } })).json?.token;
+    const s1 = await call("POST", "/api/user/mfa/setup", { token: tok, body: { name: "Work phone" } });
+    const on = await call("POST", "/api/user/mfa/enable", { token: tok, body: { code: totpCode(s1.json?.secret) } });
+    const s2 = await call("POST", "/api/user/mfa/setup", { token: tok, body: { name: "Tablet" } });
+    const noPw = await call("POST", "/api/user/mfa/enable", { token: tok, body: { code: totpCode(s2.json?.secret) } });
+    const add = await call("POST", "/api/user/mfa/enable", { token: tok, body: { code: totpCode(s2.json?.secret), password: PW } });
+    const list = await call("GET", "/api/user/mfa/devices", { token: tok });
+    const names = (list.json?.devices || []).map((d) => d.name);
+    check(
+      "2FA: a second authenticator needs the password, doesn't make new recovery codes, and both are listed",
+      on.status === 200 && on.json?.backupCodes?.length === 10 && noPw.status === 401 && add.status === 200 && !add.json?.backupCodes &&
+        names.join(",") === "Work phone,Tablet" && list.json?.recoveryCodes?.remaining === 10 && !JSON.stringify(list.json).includes(s1.json?.secret),
+      `${on.status}/${noPw.status}/${add.status} ${names} ${JSON.stringify(list.json?.recoveryCodes)}`
+    );
+
+    const step = async () => (await call("POST", "/api/user/login", { body: { email: maEmail, password: PW } })).json?.mfaToken;
+    const viaFirst = await call("POST", "/api/user/login/mfa", { body: { mfaToken: await step(), code: totpCode(s1.json?.secret) } });
+    const viaSecond = await call("POST", "/api/user/login/mfa", { body: { mfaToken: await step(), code: totpCode(s2.json?.secret) } });
+    const used = (await call("GET", "/api/user/mfa/devices", { token: viaSecond.json?.token })).json?.devices || [];
+    check(
+      "2FA: either authenticator signs in, and each shows when it was last used",
+      viaFirst.status === 200 && viaSecond.status === 200 && used.every((d) => !!d.lastUsedAt),
+      `${viaFirst.status}/${viaSecond.status} ${JSON.stringify(used.map((d) => d.lastUsedAt))}`
+    );
+    tok = viaSecond.json?.token;
+    const tablet = used.find((d) => d.name === "Tablet");
+    const work = used.find((d) => d.name === "Work phone");
+    const dupName = await call("PATCH", `/api/user/mfa/devices/${tablet?.id}`, { token: tok, body: { name: "work phone" } });
+    const renamed = await call("PATCH", `/api/user/mfa/devices/${tablet?.id}`, { token: tok, body: { name: "iPad" } });
+    check("2FA: authenticators can be renamed (names stay distinct)", dupName.status === 409 && renamed.status === 200 && renamed.json?.device?.name === "iPad", `${dupName.status}/${renamed.status}`);
+
+    // Six is one too many
+    for (let i = 3; i <= 5; i++) {
+      const sx = await call("POST", "/api/user/mfa/setup", { token: tok, body: { name: `Spare ${i}` } });
+      await call("POST", "/api/user/mfa/enable", { token: tok, body: { code: totpCode(sx.json?.secret), password: PW } });
+    }
+    const sixth = await call("POST", "/api/user/mfa/setup", { token: tok, body: { name: "Too many" } });
+    check("2FA: up to 5 authenticators", sixth.status === 400 && /up to 5/.test(sixth.json?.message || ""), `${sixth.status} ${sixth.json?.message}`);
+
+    const rmWrongPw = await call("POST", `/api/user/mfa/devices/${work?.id}/remove`, { token: tok, body: { password: "nope" } });
+    const rm = await call("POST", `/api/user/mfa/devices/${work?.id}/remove`, { token: tok, body: { password: PW } });
+    const oldGone = await call("POST", "/api/user/login/mfa", { body: { mfaToken: await step(), code: totpCode(s1.json?.secret) } });
+    check("2FA: a removed authenticator's codes stop working (needs the password)", rmWrongPw.status === 401 && rm.status === 200 && oldGone.status === 401, `${rmWrongPw.status}/${rm.status}/${oldGone.status}`);
+
+    const regenPw = await call("POST", "/api/user/mfa/backup-codes", { token: tok, body: { password: PW } });
+    check("2FA: new recovery codes with the password alone (for someone without their phone)", regenPw.status === 200 && regenPw.json?.backupCodes?.length === 10, `${regenPw.status}`);
+
+    // Remove the rest; the last one needs a code and turns two-factor off
+    let left = (await call("GET", "/api/user/mfa/devices", { token: tok })).json?.devices || [];
+    for (const d of left.slice(0, -1)) await call("POST", `/api/user/mfa/devices/${d.id}/remove`, { token: tok, body: { password: PW } });
+    left = (await call("GET", "/api/user/mfa/devices", { token: tok })).json?.devices || [];
+    const lastNoCode = await call("POST", `/api/user/mfa/devices/${left[0]?.id}/remove`, { token: tok, body: { password: PW } });
+    const lastOff = await call("POST", `/api/user/mfa/devices/${left[0]?.id}/remove`, { token: tok, body: { password: PW, code: regenPw.json?.backupCodes?.[0] } });
+    const plain = await call("POST", "/api/user/login", { body: { email: maEmail, password: PW } });
+    check(
+      "2FA: removing the last authenticator needs a code and turns two-factor off",
+      left.length === 1 && lastNoCode.status === 401 && lastOff.status === 200 && lastOff.json?.enabled === false && !!plain.json?.token && !plain.json?.mfaRequired,
+      `${left.length} ${lastNoCode.status}/${lastOff.status} ${plain.status}`
+    );
   }
 
   // ---------------------------------------------------------------- PARTNER WALLET: prepaid credit

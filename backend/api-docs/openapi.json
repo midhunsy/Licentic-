@@ -2307,6 +2307,55 @@
         }
       }
     },
+    "/api/feedback/{id}/images/{index}": {
+      "get": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "GET /api/feedback/{id}/images/{index}",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Roles: company"
+      }
+    },
     "/api/feedback/count": {
       "get": {
         "tags": [
@@ -2375,6 +2424,146 @@
           "Feedback"
         ],
         "summary": "POST /api/feedback/mark-reviewed",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Roles: company",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/feedback/storage": {
+      "get": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "Where feedback images are kept (MinIO/S3): the organization owner sets it up",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Roles: company"
+      },
+      "put": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "PUT /api/feedback/storage",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Roles: company",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "DELETE /api/feedback/storage",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "description": "Roles: company"
+      }
+    },
+    "/api/feedback/storage/test": {
+      "post": {
+        "tags": [
+          "Feedback"
+        ],
+        "summary": "POST /api/feedback/storage/test",
         "responses": {
           "200": {
             "description": "Success"
@@ -7976,6 +8165,136 @@
         }
       }
     },
+    "/api/user/mfa/devices": {
+      "get": {
+        "tags": [
+          "User"
+        ],
+        "summary": "Several authenticator apps per account",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/user/mfa/devices/{id}": {
+      "patch": {
+        "tags": [
+          "User"
+        ],
+        "summary": "PATCH /api/user/mfa/devices/{id}",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/user/mfa/devices/{id}/remove": {
+      "post": {
+        "tags": [
+          "User"
+        ],
+        "summary": "POST /api/user/mfa/devices/{id}/remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/user/mfa/disable": {
       "post": {
         "tags": [
@@ -10229,6 +10548,11 @@
             "type": "integer",
             "minimum": 1
           },
+          "durationDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          },
           "billingPeriod": {
             "type": "string",
             "enum": [
@@ -10238,6 +10562,10 @@
               "yearly"
             ]
           },
+          "endDate": {
+            "type": "string",
+            "maxLength": 40
+          },
           "stockRequestId": {
             "type": "string"
           }
@@ -10245,8 +10573,7 @@
         "required": [
           "licenseId",
           "newOwnerId",
-          "units",
-          "billingPeriod"
+          "units"
         ]
       },
       "changePasswordSchema": {
@@ -10504,6 +10831,11 @@
           "validityDays": {
             "type": "number",
             "minimum": 1
+          },
+          "fixedDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
           },
           "discountConfig": {
             "type": "object",
