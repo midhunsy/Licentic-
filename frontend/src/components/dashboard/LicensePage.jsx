@@ -762,7 +762,7 @@ const handleDismissWarning = async (licenseId) => {
           notes: enterpriseDialog.notes,
         }
       );
-      toast.success("Enterprise license customized successfully");
+      toast.success("License limits updated");
       setEnterpriseDialog({ open: false, license: null, overrides: {}, customValidityDays: "", notes: "", saving: false, showAddFeature: false, newFeatureKey: "" });
       await fetchLicenseData(true);
     } catch (error) {
@@ -1490,14 +1490,14 @@ const handleDismissWarning = async (licenseId) => {
                           )}
                         </>
                       )}
-                    {/* Enterprise Customize Button — company only, enterprise licenses */}
-                      {userRole === "company" && alloc.status === "active" && alloc.licenseTypeId?.name?.toLowerCase() === "enterprise" && (
+                    {/* Customize limits — company only, any active license (e.g. seats or add-ons sold after checkout) */}
+                      {userRole === "company" && alloc.status === "active" && (
                         <button
                           onClick={() => handleEnterpriseClick(alloc)}
                           className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors"
                           style={{ background: T.purpleSoft || "#EDE9FE", color: "#7C3AED", border: "1px solid #DDD6FE", cursor: "pointer" }}
                         >
-                          <Settings className="w-4 h-4" /> Enterprise Customize
+                          <Settings className="w-4 h-4" /> {alloc.licenseTypeId?.name?.toLowerCase() === "enterprise" ? "Enterprise Customize" : "Customize limits"}
                         </button>
                       )}
                     </div>
@@ -1675,6 +1675,7 @@ const handleDismissWarning = async (licenseId) => {
                         { key: "storage-limit", label: "Storage Limit (MB)" },
                         { key: "call-log-limit", label: "Call Logs" },
                         { key: "company-limit", label: "Company Limit" },
+                        { key: "whatsapp-numbers", label: "WhatsApp Numbers" },
                         { key: "Meetingno-limit", label: "Meeting Count" },
                       ].filter(s => !enterpriseDialog.overrides[s.key]);
 
