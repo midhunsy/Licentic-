@@ -17,6 +17,8 @@ import {
   assertBillingCycle,
   getLicenseUserLimit,
   priceForCycle,
+  addOnsSubtotal,
+  round2,
   withGst,
   toPaise,
   addBillingCycle,
@@ -36,11 +38,13 @@ const razorpay = () => {
   return razorpayClient;
 };
 
-// Renewal price: same plan, same seat count (plan seats plus any extra seats bought)
+export const getRazorpay = () => razorpay(); // shared with the extras purchase (same test seam)
+
+// Renewal price: same plan, same seat count (plan seats plus any extra seats bought), plus its add-ons
 export const quoteRenewal = (license, billingCycle) => {
   const userCount = getLicenseUserLimit(license, license.licenseTypeId);
   const { subtotal } = priceForCycle(license.licenseTypeId, billingCycle, userCount);
-  return { ...withGst(subtotal), userCount };
+  return { ...withGst(round2(subtotal + addOnsSubtotal(license, billingCycle))), userCount };
 };
 
 // Cancels an unpaid renewal so a fresh order can replace it

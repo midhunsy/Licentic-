@@ -60,6 +60,17 @@ const LicenseTypeSchema = new Schema(
     // A plan with one fixed length (e.g. a 7-day trial): every period, checkout and allocation
     // give exactly this many days. Null: the plan uses validityConfig per billing period.
     fixedDays: { type: Number, min: 1, max: 3650, default: null },
+    // Extras a customer can buy on top of the plan, each its own limit (e.g. dashboard users):
+    // price per unit for the plan's term (fixed-length plans) or per month; "included" come with the plan
+    addOns: [
+      {
+        _id: false,
+        slug: { type: String, required: true, trim: true, maxlength: 60 },
+        label: { type: String, trim: true, maxlength: 60 },
+        price: { type: Number, required: true, min: 0 },
+        included: { type: Number, min: 0, default: 0 },
+      },
+    ],
 
     // Keep this for backward compatibility (defaults to monthly)
     validityDays: {

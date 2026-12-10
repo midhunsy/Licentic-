@@ -11,6 +11,9 @@ import {
   getRenewalHistory,
   verifyRenewalPayment,
   startSavedCard,
+  getExtras,
+  orderExtras,
+  verifyExtrasPayment,
 } from "../controllers/renewal.controller.js";
 
 const router = express.Router();
@@ -125,5 +128,10 @@ router.post(
   restrictTo("customer"),
   verifyRenewalPayment
 );
+
+// Buy more on an active license: what can be added (with today's price), order, confirm
+router.get("/extras/:licenseId", protect, restrictTo("customer"), getExtras);
+router.post("/extras/order", protect, restrictTo("customer"), orderExtras);
+router.post("/extras/verify-payment", protect, restrictTo("customer"), verifyExtrasPayment);
 
 export default router;

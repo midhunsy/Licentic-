@@ -9,7 +9,19 @@ const objectIdValidator = (value, helpers) => {
   return value;
 };
 
+// Extras to buy on top of the plan (e.g. { slug: "dashboard-users", label: "Users", price: 500, included: 1 })
+export const addOnsSchema = Joi.array().max(10).items(Joi.object({
+    slug: Joi.string().pattern(/^[a-z0-9][a-z0-9_-]{0,59}$/).invalid("user-limit", "users", "user").required().messages({
+      "string.pattern.base": "Add-on code: lowercase letters, numbers, - and _",
+      "any.invalid": "Use the plan's own quantity for users; give an add-on another code",
+    }),
+    label: Joi.string().max(60).allow("").optional(),
+    price: Joi.number().min(0).required(),
+    included: Joi.number().integer().min(0).default(0),
+  })).unique("slug");
+
 export const licTypeCreateSchema = Joi.object({
+  addOns: addOnsSchema.optional(),
   name: Joi.string().min(2).max(50).required().messages({
     "string.base": "License type name must be a string",
     "string.empty": "License type name is required",
@@ -93,6 +105,7 @@ export const licTypeCreateSchema = Joi.object({
 
 
 export const licTypeUpdateSchema = Joi.object({
+  addOns: addOnsSchema.optional(),
   name: Joi.string().min(2).max(50).messages({
     "string.base": "License type name must be a string",
     "string.min": "License type name must be at least 2 characters",

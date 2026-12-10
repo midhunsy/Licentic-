@@ -8,11 +8,20 @@ import { getFeatureRegistryDoc } from "../services/featureRegistryStore.js";
 import { buildLicenseFeaturesForUI } from "../utils/licenseFeatureFormatter.js";
 import mongoose from "mongoose";
 import licenseModel from "../models/license.model.js";
+import { addOnsSchema } from "../schemas/licenseType.schema.js";
+
+// Add-ons are checked here as well: the update route has no schema of its own
+const checkAddOns = (addOns) => {
+  if (addOns === undefined) return undefined;
+  const { error, value } = addOnsSchema.validate(addOns);
+  if (error) throw new ApiError(400, error.details?.[0]?.message || error.message);
+  return value;
+};
 import {sendLicenseExpiryReminder} from "../services/email/email.service.js";
 import { recordAudit } from "../services/audit.service.js";
 
 export const createLicenseType = catchAsync(async (req, res, next) => {
-  const { name, productId, price, features, validityConfig, validityDays, discountConfig, fixedDays } = req.body;
+  const { name, productId, price, features, validityConfig, validityDays, discountConfig, fixedDays, addOns } = req.body;
 
   // 1️⃣ Validate Product
   const product = await Product.findById(productId);
@@ -77,6 +86,7 @@ if (discountConfig) {
 
   // One fixed length (e.g. a 7-day trial) applies to every period
   licenseTypeData.fixedDays = fixedDays || null;
+  if (addOns !== undefined) licenseTypeData.addOns = checkAddOns(addOns);
 
   // ✅ Handle both validityConfig and legacy validityDays
   if (validityConfig) {
@@ -132,6 +142,7 @@ export const getAllLicenseTypes = catchAsync(async (req, res) => {
     validityDays: lt.validityDays, // Legacy fallback
     validityConfig: lt.validityConfig, // ✅ Include validityConfig
     fixedDays: lt.fixedDays || null,
+    addOns: lt.addOns || [],
     discountConfig: lt.discountConfig,  // ✅ ADD THIS LINE
     features: buildLicenseFeaturesForUI(lt),
     createdAt: lt.createdAt,
@@ -163,7 +174,8 @@ export const getLicenseTypeById = catchAsync(async (req, res, next) => {
 // ===============================
 export const updateLicenseType = catchAsync(async (req, res, next) => {
   const { id } = req.params;
-  const { name, price, features, validityConfig, validityDays, discountConfig, fixedDays } = req.body;
+  const { name, price, features, validityConfig, validityDays, discountConfig, fixedDays, addOns } = req.body;
+  const cleanAddOns = checkAddOns(addOns); // before anything is changed
 
   const session = await mongoose.startSession();
   session.startTransaction();
@@ -239,6 +251,8 @@ export const updateLicenseType = catchAsync(async (req, res, next) => {
 
     // Fixed length: new allocations, checkouts and renewals of this plan get exactly that many days
     if (fixedDays !== undefined) licenseType.fixedDays = fixedDays || null;
+    // add-on prices apply to new purchases and the next renewal; limits already bought stay
+    if (cleanAddOns !== undefined) licenseType.addOns = cleanAddOns;
 
     const validityChanged = periods.some((p) => licenseType.validityConfig?.[p] !== before[p]);
 

@@ -109,6 +109,8 @@ const presentPlan = (plan, pool, registry) => {
     free,
     // A fixed-length plan (e.g. a 7-day trial) is sold once, as "monthly", for exactly these days
     fixedDays: plan.fixedDays || null,
+    // extras bought on top of the plan (price per unit for the term, or per month)
+    addOns: (plan.addOns || []).map((a) => ({ slug: a.slug, label: a.label || a.slug, price: a.price, included: a.included || 0 })),
     cycles,
     features: describeFeatures(plan, registry),
     available,

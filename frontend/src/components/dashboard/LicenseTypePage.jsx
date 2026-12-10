@@ -40,6 +40,43 @@ import { toast } from "react-toastify";
 import { useProductFilter } from "../../context/ProductFilterContext";
 import ActiveProductFilter from "../dashboard/ActiveProductFilter";
 import { T } from "./theme";
+
+// Extras a customer can buy on top of the plan, each its own limit (e.g. dashboard users at 500 a year).
+// The plan's own quantity (users / seats) is bought at the plan price and needs no add-on.
+function AddOnsEditor({ value, fixed, onChange }) {
+  const set = (i, k, v) => onChange(value.map((a, j) => (j === i ? { ...a, [k]: v } : a)));
+  return (
+    <div>
+      <Label style={{ color: T.textDark }}>Add-ons customers can buy</Label>
+      <p className="text-xs mt-1 mb-3" style={{ color: T.textLight }}>
+        Optional extras with their own price, e.g. extra users of a product priced per device. Price per unit {fixed ? "for the plan's whole length" : "per month"}, before GST.
+        Customers add them on their license in the portal (priced for the days left) and renewals include them. The code is the limit the product reads (e.g. dashboard-users).
+      </p>
+      <div className="space-y-2">
+        {value.map((a, i) => (
+          <div key={i} className="grid grid-cols-[1.2fr_1.2fr_0.8fr_0.7fr_auto] gap-2 items-end">
+            <label className="text-xs" style={{ color: T.textMid }}>Code
+              <Input value={a.slug} onChange={(e) => set(i, "slug", e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))} placeholder="dashboard-users" className="rounded-xl mt-1" />
+            </label>
+            <label className="text-xs" style={{ color: T.textMid }}>Name shown
+              <Input value={a.label} onChange={(e) => set(i, "label", e.target.value)} placeholder="Users" className="rounded-xl mt-1" />
+            </label>
+            <label className="text-xs" style={{ color: T.textMid }}>Price (₹)
+              <Input type="number" min="0" value={a.price} onChange={(e) => set(i, "price", e.target.value)} placeholder="500" className="rounded-xl mt-1" />
+            </label>
+            <label className="text-xs" style={{ color: T.textMid }}>Included
+              <Input type="number" min="0" value={a.included} onChange={(e) => set(i, "included", e.target.value)} placeholder="1" className="rounded-xl mt-1" />
+            </label>
+            <Button type="button" variant="outline" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label="Remove add-on">Remove</Button>
+          </div>
+        ))}
+      </div>
+      <Button type="button" variant="outline" className="mt-2" onClick={() => onChange([...value, { slug: "", label: "", price: "", included: 0 }])}>
+        Add an add-on
+      </Button>
+    </div>
+  );
+}
 import { Card3D } from "./kit";
 
 // ============================================================
@@ -83,6 +120,7 @@ export default function LicenseTypePage() {
     validityDays: 30,
     lengthMode: "periods", // "periods": days per billing period; "fixed": one length (e.g. a trial)
     fixedDays: "",
+    addOns: [], // extras sold on top of the plan, e.g. { slug: "dashboard-users", label: "Users", price: 500, included: 1 }
     productId: "",
     validityConfig: {
       monthly: 30,
@@ -155,6 +193,7 @@ export default function LicenseTypePage() {
     validityDays: 30,
     lengthMode: "periods", // "periods": days per billing period; "fixed": one length (e.g. a trial)
     fixedDays: "",
+    addOns: [],
     productId: selectedProduct?._id || "",
     validityConfig: {
       monthly: 30,
@@ -209,6 +248,7 @@ export default function LicenseTypePage() {
     validityDays: licenseType.validityDays,
     lengthMode: licenseType.fixedDays ? "fixed" : "periods",
     fixedDays: licenseType.fixedDays || "",
+    addOns: (licenseType.addOns || []).map((a) => ({ slug: a.slug, label: a.label || "", price: a.price, included: a.included || 0 })),
     productId: licenseType.productId?._id || licenseType.productId,
     validityConfig,
     discountConfig,   // ✅ now correctly inside setFormData
@@ -278,6 +318,9 @@ export default function LicenseTypePage() {
       validityDays: fixed ? fixedDays : Number(formData.validityConfig.monthly),
       validityConfig,
       fixedDays: fixed ? fixedDays : null,
+      addOns: (formData.addOns || [])
+        .filter((a) => String(a.slug || "").trim())
+        .map((a) => ({ slug: String(a.slug).trim().toLowerCase(), label: String(a.label || "").trim(), price: Number(a.price) || 0, included: Math.max(0, Math.floor(Number(a.included) || 0)) })),
       productId: formData.productId,
 
       discountConfig: formData.discountConfig,
@@ -983,6 +1026,12 @@ const cancelPropagate = async () => {
                 ))}
               </div>
             </div>
+
+            <AddOnsEditor
+              value={formData.addOns || []}
+              fixed={formData.lengthMode === "fixed"}
+              onChange={(addOns) => setFormData({ ...formData, addOns })}
+            />
 
             {/* Features */}
            

@@ -19,6 +19,7 @@ import { emitLicenseEvent, emitPaymentEvent } from "../../services/webhook.servi
 import { accrueCommissions, reverseCommissions } from "../../services/commission.service.js";
 import { recordReferralPayment, recordReferralRefund } from "../../services/referral.service.js";
 import { fulfilTopUp, refundTopUp } from "../../services/wallet.service.js";
+import { applyAddOnPurchase } from "../../services/extras.service.js";
 
 const USER_SLUGS = ["user-limit", "users", "user"];
 const mapToObject = (m) => (m instanceof Map ? Object.fromEntries(m) : m || {});
@@ -196,7 +197,20 @@ const reverseFulfilment = async (transactionId, session) => {
   const txn = await Transaction.findById(transactionId).session(session);
   const now = new Date();
 
-  if (txn.transactionType === "USER_LIMIT_UPGRADE") {
+  if (txn.transactionType === "USER_LIMIT_UPGRADE" && txn.upgradeMetadata?.limitKey && !USER_SLUGS.includes(txn.upgradeMetadata.limitKey)) {
+    // Add-on bought (e.g. dashboard users): back to what it was, if nothing changed it since
+    const license = await License.findById(txn.licenseId).session(session);
+    const { limitKey, currentUserLimit, newUserLimit, additionalUsers = 0 } = txn.upgradeMetadata;
+    const live = license?.maxLimits instanceof Map ? license.maxLimits.get(limitKey) : license?.maxLimits?.[limitKey];
+    if (license && live === newUserLimit) {
+      license.maxLimits.set(limitKey, currentUserLimit);
+      if (license.purchasedExtras?.has(limitKey)) license.purchasedExtras.set(limitKey, Math.max(0, license.purchasedExtras.get(limitKey) - additionalUsers));
+      license.hasPurchasedExtras = [...(license.purchasedExtras?.values() || [])].some((v) => v > 0);
+      license.markModified("maxLimits");
+      license.markModified("purchasedExtras");
+      await license.save({ session });
+    }
+  } else if (txn.transactionType === "USER_LIMIT_UPGRADE") {
     // Seat top-up: drop the extra seats, keep the license
     const license = await License.findById(txn.licenseId).session(session);
     const { currentUserLimit, newUserLimit, additionalUsers = 0 } = txn.upgradeMetadata || {};
@@ -520,6 +534,39 @@ export const razorpayWebhookHandler = async (req, res) => {
         }
 
         const newUserLimit = transaction.upgradeMetadata.newUserLimit;
+
+        // A plan add-on (e.g. dashboard users), not the plan's own seats: its own limit
+        const addOnKey = transaction.upgradeMetadata.limitKey;
+        if (addOnKey && !USER_SLUGS.includes(addOnKey)) {
+          const addOnSession = await mongoose.startSession();
+          let applied;
+          try {
+            await addOnSession.withTransaction(async () => {
+              applied = await applyAddOnPurchase(license, transaction, addOnSession);
+              transaction.status = "PAYMENT_VERIFIED";
+              transaction.transactionId = payment.id;
+              transaction.createdLicenseId = license._id;
+              transaction.licenseActivated = true;
+              transaction.isUpgrade = true;
+              transaction.invoiceDate = new Date();
+              await issueInvoice(transaction, addOnSession);
+              await transaction.save({ session: addOnSession });
+            });
+          } catch (err) {
+            logger.error("Add-on purchase failed, rolled back", { error: err.message, transactionId: transaction._id });
+            await markPaidButUnfulfilled(transaction._id, payment.id, err.message);
+            return res.status(200).json({ message: "Add-on could not be applied; flagged for review" });
+          } finally {
+            addOnSession.endSession();
+          }
+          await emitLicenseEvent("license.seats_changed", license._id, {
+            limit: applied.key, previous: applied.previous, value: applied.value, reason: "add_on_purchase",
+          });
+          await accrueCommissions(transaction._id);
+          await recordReferralPayment(transaction._id);
+          await emitPaymentEvent("payment.succeeded", transaction._id);
+          return res.status(200).json({ message: "Add-on applied", transactionId: transaction._id, licenseId: license._id, limit: applied.key, value: applied.value });
+        }
 
         // ✅ Validate new limit against CURRENT live DB state (not stale metadata)
         const currentLiveLimit = license.maxLimits instanceof Map

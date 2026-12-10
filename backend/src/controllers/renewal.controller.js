@@ -13,7 +13,8 @@ import {
   autoRenewMode,
   startAutoRenewMandate,
 } from "../services/renewal.service.js";
-import { BILLING_CYCLES, getLicenseUserLimit, quoteAllCycles } from "../services/pricing.service.js";
+import { BILLING_CYCLES, quoteLicenseCycles } from "../services/pricing.service.js";
+import { listExtras, startExtraOrder } from "../services/extras.service.js";
 
 // ============================================================================
 // DASHBOARD ACTION: "RENEW NOW" BUTTON
@@ -134,7 +135,7 @@ export const getRenewalStatus = catchAsync(async (req, res, next) => {
 
   // Same pricing service the renewal order uses, so the quote equals the charge
   const pricing = license.licenseTypeId
-    ? quoteAllCycles(license.licenseTypeId, getLicenseUserLimit(license, license.licenseTypeId))
+    ? quoteLicenseCycles(license)
     : null;
 
   sendResponse(res, 200, "Renewal status fetched successfully", {
@@ -279,6 +280,35 @@ export const getRenewalHistory = catchAsync(async (req, res, next) => {
 // ============================================================================
 // VERIFY RENEWAL PAYMENT (Called after Razorpay payment on frontend)
 // ============================================================================
+// ============================================================================
+// BUY MORE (extra seats or plan add-ons) ON AN ACTIVE LICENSE
+// ============================================================================
+export const getExtras = catchAsync(async (req, res) => {
+  sendResponse(res, 200, "What you can add", await listExtras({ licenseId: req.params.licenseId, userId: req.user.userid }));
+});
+
+export const orderExtras = catchAsync(async (req, res) => {
+  const { licenseId, slug, add } = req.body;
+  sendResponse(res, 200, "Payment order created", await startExtraOrder({ licenseId, userId: req.user.userid, slug, add }));
+});
+
+// The browser's confirmation; the Razorpay webhook raises the limit
+export const verifyExtrasPayment = catchAsync(async (req, res, next) => {
+  const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+  const generated = crypto.createHmac("sha256", process.env.RAZORPAY_KEY_SECRET).update(`${razorpay_order_id}|${razorpay_payment_id}`).digest("hex");
+  const expected = Buffer.from(generated);
+  const received = Buffer.from(String(razorpay_signature || ""));
+  if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) return next(new ApiError(400, "Invalid payment signature"));
+  const transaction = await Transaction.findOne({ orderId: razorpay_order_id, userId: req.user.userid, transactionType: "USER_LIMIT_UPGRADE" });
+  if (!transaction) return next(new ApiError(404, "Transaction not found"));
+  if (transaction.status === "PENDING") {
+    transaction.transactionId = razorpay_payment_id;
+    transaction.status = "PAYMENT_VERIFIED";
+    await transaction.save();
+  }
+  sendResponse(res, 200, "Payment verified", { transactionId: transaction._id, applied: !!transaction.createdLicenseId });
+});
+
 export const verifyRenewalPayment = catchAsync(async (req, res, next) => {
   const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
 

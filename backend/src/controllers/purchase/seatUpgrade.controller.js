@@ -106,7 +106,10 @@ export const calculateUserLimitUpgrade = catchAsync(async (req, res, next) => {
   // ==========================================
   const pricePerUser = license.licenseTypeId.price.amount;
   const priceUnit = license.licenseTypeId.price.priceUnit || "per_user_per_month";
-  const normalizedPricePerUser = normalizeToMonthlyPrice(pricePerUser, priceUnit);
+  // a fixed-length plan's price is for its whole term (e.g. 365 days), not per month
+  const normalizedPricePerUser = license.licenseTypeId.fixedDays
+    ? (pricePerUser / license.licenseTypeId.fixedDays) * 30
+    : normalizeToMonthlyPrice(pricePerUser, priceUnit);
 
   // ✅ VALIDATION: Price must be valid
   if (!pricePerUser || pricePerUser <= 0) {
@@ -443,7 +446,10 @@ export const initiateUserLimitUpgrade = catchAsync(async (req, res, next) => {
   // ==========================================
   const pricePerUser = license.licenseTypeId.price.amount;
   const priceUnit = license.licenseTypeId.price.priceUnit || "per_user_per_month";
-  const normalizedPricePerUser = normalizeToMonthlyPrice(pricePerUser, priceUnit);
+  // a fixed-length plan's price is for its whole term (e.g. 365 days), not per month
+  const normalizedPricePerUser = license.licenseTypeId.fixedDays
+    ? (pricePerUser / license.licenseTypeId.fixedDays) * 30
+    : normalizeToMonthlyPrice(pricePerUser, priceUnit);
 
   // ✅ VALIDATION: Price must be valid
   if (!pricePerUser || pricePerUser <= 0) {

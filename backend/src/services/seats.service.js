@@ -29,7 +29,8 @@ export const quoteExtraUsers = (license, additionalUsers, now = new Date()) => {
   const remainingDays = Math.ceil((end - now) / DAY);
   if (remainingDays <= 0) throw new ApiError(400, "This license has ended. Renew it before adding users.");
 
-  const monthly = normalizeToMonthlyPrice(unitPrice, plan.price.priceUnit || "per_user_per_month");
+  // a fixed-length plan's price is for its whole term (e.g. 365 days), not per month
+  const monthly = plan.fixedDays ? (unitPrice / plan.fixedDays) * 30 : normalizeToMonthlyPrice(unitPrice, plan.price.priceUnit || "per_user_per_month");
   const perUser = ((monthly * (totalDays / 30)) / totalDays) * remainingDays;
   const subtotal = Math.max(round2(perUser * extra), 1);
   const currentLimit = getLicenseUserLimit(license, plan);

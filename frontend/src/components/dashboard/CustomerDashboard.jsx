@@ -56,6 +56,73 @@ function UsageBars({ license }) {
   );
 }
 
+// Buy more on an active license: more of the plan's own quantity, or a plan add-on (e.g. users),
+// priced for the days left; the limit rises once the payment is confirmed
+function AddMore({ license, onChanged, user }) {
+  const [info, setInfo] = useState(null);
+  const [qty, setQty] = useState({});
+  const [busy, setBusy] = useState("");
+  const wanted = new URLSearchParams(window.location.search).get("add"); // e.g. ?add=dashboard-users from the product's app
+
+  useEffect(() => {
+    let cancelled = false;
+    API.get(`/api/renewal/extras/${license._id}`)
+      .then(({ data }) => !cancelled && setInfo(data))
+      .catch(() => !cancelled && setInfo(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [license._id]);
+
+  const items = (info?.items || []).filter((i) => i.oneMore);
+  if (!items.length) return null;
+
+  const buy = async (item) => {
+    const add = Math.max(1, Math.floor(Number(qty[item.slug]) || 1));
+    setBusy(item.slug);
+    try {
+      const { data: order } = await API.post("/api/renewal/extras/order", { licenseId: license._id, slug: item.slug, add });
+      const payment = await openCheckout({
+        order,
+        description: `${order.licenseDetails?.product || "License"}: ${add} more ${item.label.toLowerCase()}`,
+        prefill: { name: user?.name, email: user?.email },
+      });
+      await API.post("/api/renewal/extras/verify-payment", payment);
+      toast.success(`Payment received. ${item.label} go up to ${item.current + add} in a moment.`);
+      setTimeout(onChanged, 3000);
+    } catch (err) {
+      if (err.message !== "Payment cancelled") toast.error(errorMessage(err, "Could not complete the purchase"));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className="border-t pt-4 space-y-3" id={`add-more-${license._id}`}>
+      <div className="text-sm font-medium">Add more</div>
+      {items.map((item) => {
+        const n = Math.max(1, Math.floor(Number(qty[item.slug]) || 1));
+        const total = item.oneMore.total * n;
+        return (
+          <div key={item.slug} className={`flex flex-wrap items-center gap-2 text-sm rounded-md ${wanted === item.slug ? "ring-2 ring-blue-400 p-2" : ""}`}>
+            <span className="min-w-[9rem]">{item.label} <span className="text-gray-500">(now {item.current})</span></span>
+            <input
+              type="number" min="1" max="100" value={qty[item.slug] ?? 1}
+              onChange={(e) => setQty({ ...qty, [item.slug]: e.target.value })}
+              className="w-16 border rounded-md px-2 py-1" aria-label={`How many more ${item.label}`}
+            />
+            <span className="text-gray-600">{inr(total)} incl. GST · until {date(info.endDate)}</span>
+            <Button size="sm" onClick={() => buy(item)} disabled={!!busy}>
+              {busy === item.slug ? <Loader2 className="animate-spin" /> : null} Buy
+            </Button>
+          </div>
+        );
+      })}
+      <p className="text-xs text-gray-500">Priced for the days left on this license; your renewal then includes them.</p>
+    </div>
+  );
+}
+
 function LicenseCard({ license, onChanged, user }) {
   const [renewal, setRenewal] = useState(null); // renewal status incl. pricing
   const [cycle, setCycle] = useState(license.billingPeriod || "monthly");
@@ -153,6 +220,8 @@ function LicenseCard({ license, onChanged, user }) {
         </div>
 
         <UsageBars license={license} />
+
+        {license.status === "active" && <AddMore license={license} onChanged={onChanged} user={user} />}
 
         {canRenew && (
           <div className="border-t pt-4 space-y-3">

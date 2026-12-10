@@ -81,6 +81,34 @@ export const priceForCycle = (licenseType, billingCycle, userCount = getPlanUser
   return { base: round2(base), discountPct, discountAmount: round2(base - subtotal), subtotal, userCount };
 };
 
+/** Add-on units this license has beyond what its plan includes (each is charged at renewal) */
+export const addOnExtras = (license, addOn) => {
+  const live = Number(readMap(license?.maxLimits, addOn.slug));
+  const bought = Number(readMap(license?.purchasedExtras, addOn.slug));
+  if (Number.isFinite(bought) && bought > 0) return bought;
+  return Number.isFinite(live) ? Math.max(0, live - (Number(addOn.included) || 0)) : 0;
+};
+
+/** Pre-tax price of a license's add-ons for one cycle (fixed-length plans: once per term) */
+export const addOnsSubtotal = (license, billingCycle) => {
+  const plan = license?.licenseTypeId;
+  const cycle = plan?.fixedDays ? "monthly" : billingCycle;
+  const months = plan?.fixedDays ? 1 : CYCLE_MONTHS[cycle] || 1;
+  const discountPct = plan?.fixedDays ? 0 : Number(plan?.discountConfig?.[cycle]) || 0;
+  let sum = 0;
+  for (const a of plan?.addOns || []) sum += (Number(a.price) || 0) * months * addOnExtras(license, a);
+  return round2(sum * (1 - discountPct / 100));
+};
+
+/** Renewal quote of a license for every cycle: its seats plus the add-ons it has */
+export const quoteLicenseCycles = (license) =>
+  Object.fromEntries(
+    BILLING_CYCLES.map((cycle) => {
+      const price = priceForCycle(license.licenseTypeId, cycle, getLicenseUserLimit(license, license.licenseTypeId));
+      return [cycle, { ...withGst(round2(price.subtotal + addOnsSubtotal(license, cycle))), discountPct: price.discountPct }];
+    })
+  );
+
 export const withGst = (subtotal) => {
   const gst = round2(subtotal * GST_RATE);
   return { subtotal: round2(subtotal), gst, total: round2(subtotal + gst) };

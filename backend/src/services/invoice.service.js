@@ -120,7 +120,7 @@ const describeLine = (transaction) => {
   }
   if (transaction.transactionType === "USER_LIMIT_UPGRADE") {
     return {
-      description: `${product} - ${plan}: additional users (${meta.currentUserLimit} to ${meta.newUserLimit})`,
+      description: `${product} - ${plan}: additional ${meta.limitLabel ? meta.limitLabel.toLowerCase() : "users"} (${meta.currentUserLimit} to ${meta.newUserLimit})`,
       period: "Seat top-up",
     };
   }

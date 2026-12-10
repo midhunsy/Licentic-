@@ -206,6 +206,10 @@ const transactionSchema = new mongoose.Schema(
       proratedCostPerUser: {
         type: Number,
       },
+      // which limit is raised: "user-limit" (the plan's own quantity) or a plan add-on's slug
+      limitKey: { type: String },
+      limitLabel: { type: String },
+      included: { type: Number },
     },
 
     // ==========================================

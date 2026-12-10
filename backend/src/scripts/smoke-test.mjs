@@ -2883,6 +2883,74 @@ const run = async () => {
       );
       const stalePaid = await webhook("payment.captured", { id: `pay_qty_old_${stamp}`, order_id: order1.json?.orderId, status: "captured", amount: order1.json?.amountInPaise });
       check("Checkout quantity: the abandoned first order issues nothing", !stalePaid.json?.licenseId, `${stalePaid.status} ${stalePaid.json?.message || ""}`);
+
+      // ---- BUY MORE: the customer adds seats or a plan add-on (e.g. dashboard users) to the license in the portal
+      const qLic = qPaid.json?.licenseId;
+      const ltId = pagePlan.id;
+      const addOnSet = await call("PATCH", `/api/licenseType/update/${ltId}`, { token: orgTok, body: { addOns: [{ slug: "dashboard-users", label: "Users", price: 50, included: 1 }], propagateFeatures: false } });
+      const badAddOn = await call("PATCH", `/api/licenseType/update/${ltId}`, { token: orgTok, body: { addOns: [{ slug: "user-limit", price: 5 }] } });
+      const feed = await fetch(`${BASE}/api/public/pricing/${encodeURIComponent(code)}`).then((r) => r.json());
+      const feedPlan = (feed.plans || []).find((p) => String(p.id) === String(ltId));
+      check(
+        "Buy more: a plan takes priced add-ons (not the plan's own user quantity) and the price list shows them",
+        addOnSet.status === 200 && badAddOn.status === 400 && feedPlan?.addOns?.[0]?.slug === "dashboard-users" && feedPlan.addOns[0].price === 50 && feedPlan.addOns[0].included === 1,
+        `${addOnSet.status}/${badAddOn.status} ${JSON.stringify(feedPlan?.addOns || null)}`
+      );
+      const statusBefore = (await call("GET", `/api/renewal/status/${qLic}`, { token: qTok })).json?.pricing?.yearly;
+      const extras = await call("GET", `/api/renewal/extras/${qLic}`, { token: qTok });
+      const items = extras.json?.data?.items || extras.json?.items || [];
+      const seatItem = items.find((i) => i.slug === "user-limit");
+      const userItem = items.find((i) => i.slug === "dashboard-users");
+      const days = userItem?.oneMore?.remainingDays || 0;
+      check(
+        "Buy more: the portal lists the seats and the add-on with today's price for the days left",
+        extras.status === 200 && seatItem?.current === n2 && userItem?.current === 1 && days > 300 && Math.abs(userItem.oneMore.perUnit - Math.round((50 / 30) * days * 100) / 100) < 0.02,
+        `${extras.status} seats=${seatItem?.current} users=${userItem?.current} days=${days} perUnit=${userItem?.oneMore?.perUnit}`
+      );
+      const otherTok = (await call("POST", "/api/user/login", { body: { email: hcEmail, password: "Hosted@12345" } })).json?.token;
+      const notMine = await call("GET", `/api/renewal/extras/${qLic}`, { token: otherTok });
+      const notMineOrder = await call("POST", "/api/renewal/extras/order", { token: otherTok, body: { licenseId: qLic, slug: "dashboard-users", add: 1 } });
+      check("Buy more: another customer can't see or buy on this license (403)", notMine.status === 403 && notMineOrder.status === 403, `${notMine.status}/${notMineOrder.status}`);
+
+      const uOrder = await call("POST", "/api/renewal/extras/order", { token: qTok, body: { licenseId: qLic, slug: "dashboard-users", add: 2 } });
+      const uo = uOrder.json?.data || uOrder.json || {};
+      const uPay = { id: `pay_addon_${stamp}`, order_id: uo.orderId, status: "captured", amount: uo.amountInPaise };
+      const uPaid = await webhook("payment.captured", uPay);
+      await webhook("payment.captured", uPay); // Razorpay retries: applied once
+      const afterUsers = (await call("GET", `/api/reports/licenses/${qLic}`, { token: orgTok })).json?.license?.limits || {};
+      check(
+        "Buy more: paying for 2 users raises the add-on limit 1 -> 3, once, and leaves the seats alone",
+        uOrder.status === 200 && uo.amountInPaise === Math.round(userItem.oneMore.perUnit * 2 * 1.18 * 100) && uPaid.status === 200 && afterUsers["dashboard-users"] === 3 && afterUsers["user-limit"] === n2,
+        `${uOrder.status} paise=${uo.amountInPaise} ${uPaid.status} ${uPaid.json?.message} limits=${JSON.stringify(afterUsers)}`
+      );
+      const statusAfter = (await call("GET", `/api/renewal/status/${qLic}`, { token: qTok })).json?.pricing?.yearly;
+      const yDisc = pagePlan.cycles?.yearly?.discountPct || 0;
+      const addOnYear = Math.round(50 * 12 * 2 * (1 - yDisc / 100) * 100) / 100;
+      check(
+        "Buy more: the renewal price now includes the 2 extra users",
+        !!statusBefore && !!statusAfter && Math.abs(statusAfter.subtotal - statusBefore.subtotal - addOnYear) < 0.02,
+        `before=${statusBefore?.subtotal} after=${statusAfter?.subtotal} expected +${addOnYear}`
+      );
+      const sOrder = await call("POST", "/api/renewal/extras/order", { token: qTok, body: { licenseId: qLic, slug: "user-limit", add: 1 } });
+      const so = sOrder.json?.data || sOrder.json || {};
+      const sPaid = await webhook("payment.captured", { id: `pay_seat_${stamp}`, order_id: so.orderId, status: "captured", amount: so.amountInPaise });
+      const afterSeat = (await call("GET", `/api/reports/licenses/${qLic}`, { token: orgTok })).json?.license?.limits || {};
+      check(
+        "Buy more: one more seat at the plan price raises the license's own quantity",
+        sOrder.status === 200 && sPaid.status === 200 && afterSeat["user-limit"] === n2 + 1 && afterSeat["dashboard-users"] === 3,
+        `${sOrder.status}/${sPaid.status} ${sPaid.json?.message} limits=${JSON.stringify(afterSeat)}`
+      );
+      const uRefund = await webhook("refund.processed", { id: `rfnd_addon_${stamp}`, payment_id: uPay.id, amount: uo.amountInPaise, status: "processed" });
+      const afterRefund = (await call("GET", `/api/reports/licenses/${qLic}`, { token: orgTok })).json?.license?.limits || {};
+      check(
+        "Buy more: a full refund of the users takes them back (3 -> 1), seats stay",
+        uRefund.status === 200 && afterRefund["dashboard-users"] === 1 && afterRefund["user-limit"] === n2 + 1,
+        `${uRefund.status} ${uRefund.json?.message} limits=${JSON.stringify(afterRefund)}`
+      );
+      const noSuch = await call("POST", "/api/renewal/extras/order", { token: qTok, body: { licenseId: qLic, slug: "storage", add: 1 } });
+      const tooManyX = await call("POST", "/api/renewal/extras/order", { token: qTok, body: { licenseId: qLic, slug: "dashboard-users", add: 1000 } });
+      check("Buy more: something the plan doesn't sell, or too many at once, is refused (400)", noSuch.status === 400 && tooManyX.status === 400, `${noSuch.status}/${tooManyX.status}`);
+      await call("PATCH", `/api/licenseType/update/${ltId}`, { token: orgTok, body: { addOns: [], propagateFeatures: false } });
     }
 
     const sys = await call("GET", "/api/admin/system-status", { token: adminToken });
