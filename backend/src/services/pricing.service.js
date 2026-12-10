@@ -65,6 +65,9 @@ export const getLicenseUserLimit = (license, licenseType = license?.licenseTypeI
  */
 export const priceForCycle = (licenseType, billingCycle, userCount = getPlanUserLimit(licenseType)) => {
   assertBillingCycle(billingCycle);
+  // A fixed-length plan has one price for its whole term (its only cycle is "monthly"): whatever cycle is asked for,
+  // it is charged once, never months x price (a "yearly" order used to charge 12 terms)
+  if (licenseType?.fixedDays) billingCycle = "monthly";
 
   const unitPrice = Number(licenseType?.price?.amount) || 0;
   const perDay = licenseType?.price?.priceUnit === "per_user_per_day";

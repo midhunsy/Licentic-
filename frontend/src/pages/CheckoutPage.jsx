@@ -19,6 +19,7 @@ const round2 = (n) => Math.round(n * 100) / 100;
 // Same formula as the server's pricing service (which decides the real charge): unit price x
 // period x users, less the cycle discount, plus GST
 const quoteFor = (plan, cycle, users, gstRate) => {
+  if (plan.fixedDays) cycle = "monthly"; // one price for the whole fixed term (as the server charges it)
   const c = plan.cycles[cycle];
   const perDay = plan.priceUnit === "per_user_per_day";
   const base = round2(plan.unitPrice * (perDay ? CYCLE_DAYS[cycle] : CYCLE_MONTHS[cycle]) * users);
@@ -65,7 +66,7 @@ export default function CheckoutPage() {
       .then(({ data: d }) => {
         if (cancelled) return;
         setData(d);
-        if (!d.cycles.includes(params.get("cycle"))) setCycle(d.plan.free ? "monthly" : "yearly");
+        if (!d.cycles.includes(params.get("cycle"))) setCycle(d.plan.free || !d.cycles.includes("yearly") ? d.cycles[0] || "monthly" : "yearly"); // fixed-length plans offer only their term
         if (d.plan.quantity) {
           const start = clampUsers(params.get("users") || d.plan.users, d.plan.quantity);
           setUsers(start);
@@ -182,7 +183,7 @@ export default function CheckoutPage() {
           </div>
           <ul className="space-y-1.5 text-sm text-gray-700">
             <li className="flex gap-2"><Check className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-              {plan.quantity ? `${inr(plan.unitPrice)} per ${unitWord(1)} per ${plan.priceUnit === "per_user_per_day" ? "day" : "month"}` : `${plan.users} ${unitWord(plan.users)} included`}
+              {plan.quantity ? `${inr(plan.unitPrice)} per ${unitWord(1)} ${plan.fixedDays ? `for ${plan.fixedDays} days` : `per ${plan.priceUnit === "per_user_per_day" ? "day" : "month"}`}` : `${plan.users} ${unitWord(plan.users)} included`}
             </li>
             {plan.features.map((f) => (
               <li key={f.key} className="flex gap-2"><Check className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />{f.label}</li>
@@ -206,7 +207,7 @@ export default function CheckoutPage() {
                     className={`rounded-lg border px-2 py-2 text-sm text-left transition ${cycle === c ? "border-sky-500 bg-sky-50 ring-1 ring-sky-400" : "hover:bg-gray-50"}`}
                   >
                     <span className="font-medium text-gray-900 block">{plan.fixedDays ? `${plan.fixedDays} days` : CYCLE_LABEL[c]}</span>
-                    <span className="text-xs text-gray-500">{inr((qty ? quoteFor(plan, c, qty, gstRate) : plan.cycles[c]).perMonth)}/mo{plan.cycles[c].discountPct ? ` · save ${plan.cycles[c].discountPct}%` : ""}</span>
+                    <span className="text-xs text-gray-500">{plan.fixedDays ? inr((qty ? quoteFor(plan, c, qty, gstRate) : plan.cycles[c]).subtotal) : `${inr((qty ? quoteFor(plan, c, qty, gstRate) : plan.cycles[c]).perMonth)}/mo`}{plan.cycles[c].discountPct ? ` · save ${plan.cycles[c].discountPct}%` : ""}</span>
                   </button>
                 ))}
               </div>
